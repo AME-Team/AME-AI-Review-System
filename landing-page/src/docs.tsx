@@ -344,9 +344,9 @@ const FEATURE_DETAILS: FeatureDetail[] = [
   {
     title: "静的サーキットブレーカー（Circuit Breaker）",
     bodyJa:
-      "PR レビュー前に ruff / mypy / semgrep 等の静的解析を先行実行します。1 件でもエラーがあれば AI レビューをスキップして LLM トークン消費を抑制します。pr_review_require_static_checks で ON/OFF できます（既定 ON）。",
+      "PR レビュー前に ruff / mypy / semgrep 等の静的解析を先行実行します。1 件でもエラーがあれば AI レビューをスキップして LLM トークン消費を抑制します。ランナーにツールが無い system フックは該当分だけ飛ばし、理由を PR へ通知してレビューを続行します。pr_review_require_static_checks で ON/OFF できます（既定 ON）。",
     bodyEn:
-      "Runs static analysis (ruff / mypy / semgrep, etc.) before the PR review. Any error skips the AI review, saving LLM tokens. Toggle with pr_review_require_static_checks (default ON).",
+      "Runs static analysis (ruff / mypy / semgrep, etc.) before the PR review. Any error skips the AI review, saving LLM tokens. A system hook whose tool is missing on the runner is skipped and the review continues with a notice posted to the PR. Toggle with pr_review_require_static_checks (default ON).",
   },
   {
     title: "二重品質ゲート（Dual-Gate）",

@@ -174,7 +174,10 @@ sequenceDiagram
   `side: "RIGHT"`
   を含む）のペイロードへ変換する。AI 出力の実ファイル行番号を diff 内の有効行へスナップする検証も行う。
 - **`static_precheck.py`** PR レビュー前段の静的解析 pre-check（Circuit
-  Breaker）。ruff/mypy/semgrep を実行し、エラーが1件でもあれば AI レビューをスキップする。
+  Breaker）。pre-commit を実行し、エラーが1件でもあれば AI レビューをスキップする。
+  `language: system`
+  フックのツールがランナーに無い場合は、指摘ではなく環境の不足として扱う。該当フックを `SKIP`
+  で外して残りを実行し、結果を終了コード 2 で `main.py` に伝える（Issue #177）。
 - **`diff_utils.py`** git
   diff のメタデータ・バイナリ差分・連続空行を除去する diff 圧縮ユーティリティ。
 - **`pr_streak.py`**
