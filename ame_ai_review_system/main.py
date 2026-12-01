@@ -645,18 +645,31 @@ def _post_static_env_notice(
     missing_tools: list[str],
 ) -> None:
     """ランナー環境の不足で静的解析の一部を飛ばしたことを PR へ通知する (Issue #177)."""
+    if "pre-commit" in missing_tools:
+        # pre-commit 自体が無いと全フックが未実行になるため、「残りの静的解析」は存在しない。
+        # 将来ほかのツール名が併記されても、この文言を優先する。
+        body = (
+            "**静的解析を実行できませんでした（ランナー環境の不足）**\n\n"
+            "`pre-commit` がランナーに無いため、静的解析を実行できませんでした "
+            "(Issue #177)。AI レビューは続行します。\n\n"
+            "`pre-commit` を導入すると静的解析も実行されます。"
+        )
+    else:
+        body = (
+            "**静的解析の一部をランナー環境の不足でスキップしました**\n\n"
+            "以下のツールがランナーに無いため、該当フックを飛ばして残りの静的解析と "
+            "AI レビューを続行しました (Issue #177)。\n\n"
+            + "".join(f"- `{name}`\n" for name in missing_tools)
+            + "\nこれらのフックは検査されていません。`language: system` のフックは "
+            "実行環境にツールがあることを前提とするため、ランナーへ導入すると検査されます。"
+        )
     _post_pr_notice(
         api_url,
         repo,
         pr_number,
         token,
         STATIC_ENV_NOTICE_MARKER,
-        "**静的解析の一部をランナー環境の不足でスキップしました**\n\n"
-        "以下のツールがランナーに無いため、該当フックを飛ばして残りの静的解析と "
-        "AI レビューを続行しました (Issue #177)。\n\n"
-        + "".join(f"- `{name}`\n" for name in missing_tools)
-        + "\nこれらのフックは検査されていません。`language: system` のフックは "
-        "実行環境にツールがあることを前提とするため、ランナーへ導入すると検査されます。",
+        body,
     )
 
 

@@ -654,6 +654,30 @@ def test_post_static_env_notice_posts_when_absent(
     assert "gitleaks" in bodies[0]
 
 
+def test_post_static_env_notice_pre_commit_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # pre-commit 自体が無い場合は「残りの静的解析」は存在しないので、文言を分ける。
+    bodies: list[str] = []
+
+    def _fake_http(method: str, _url: str, _token: str, **kwargs: Any) -> Any:
+        if method == "POST":
+            bodies.append(str(kwargs.get("body", {}).get("body", "")))
+        return []
+
+    monkeypatch.setattr(github_client, "http_request", _fake_http)
+    main._post_static_env_notice(
+        "https://api.github.com",
+        "AME-Team/AME-AI-Review-System",
+        38,
+        "tok",
+        ["pre-commit"],
+    )
+    assert len(bodies) == 1
+    assert "静的解析を実行できませんでした" in bodies[0]
+    assert "残りの静的解析" not in bodies[0]
+
+
 def test_post_static_env_notice_dedups_when_present(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

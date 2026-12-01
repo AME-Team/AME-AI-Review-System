@@ -8,7 +8,10 @@ CI (ci.yml) と同じ pre-commit フックを使用することで、Gate 1 と 
 
 `language: system` のフックが要求する実行ファイルがランナーに無い場合は、指摘ではなく
 ランナー環境の不足として扱う。該当フックを pre-commit の `SKIP` で除外してから残りを実行し、
-終了コード 2 で「一部スキップしたが指摘は無い」ことを呼び出し側へ伝える (Issue #177)。
+指摘が残らなければ「一部スキップしたが指摘は無い」と判定する (Issue #177)。
+
+終了コード (CLI 利用時): 0=指摘なし / 1=指摘あり / 2=環境要因で一部スキップ。
+ライブラリとして使う場合は `run_precheck` の `PrecheckResult` (`ok` / `missing_tools`) を見る。
 
 使い方:
     python3 static_precheck.py --files file1.py file2.sh ...
