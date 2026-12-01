@@ -35,6 +35,7 @@ from . import (
     paths,
     pr_streak,
     review_config,
+    static_precheck,
 )
 from . import payload as payload_module
 from . import reply as reply_module
@@ -55,6 +56,20 @@ SKIP_NOTICE_MARKER = "ame-review-skip-notice"
 LIMIT_NOTICE_MARKER = "ame-review-limit-notice"
 # Issue #140: 外部 CI 失敗によるレビュースキップ通知の重複防止マーカー (PR 番号が付与される)。
 EXTERNAL_CI_NOTICE_MARKER = "ame-review-external-ci-notice"
+# Issue #177: ランナー環境の不足で静的解析のフックを飛ばしたことの通知マーカー。
+STATIC_ENV_NOTICE_MARKER = "ame-review-static-env-notice"
+# Issue #177: 静的解析エラーでレビューを見送ったことの通知マーカー。
+STATIC_FAIL_NOTICE_MARKER = "ame-review-static-fail-notice"
+# 通知コメントに載せる失敗出力の上限 (GitHub のコメント長上限に余裕を持たせる)。
+STATIC_FAIL_DETAIL_LIMIT = 2000
+# 通知本文へ失敗出力を埋め込む際、dedup マーカーの偽装を無効化する対象。
+_NOTICE_MARKERS = (
+    SKIP_NOTICE_MARKER,
+    LIMIT_NOTICE_MARKER,
+    EXTERNAL_CI_NOTICE_MARKER,
+    STATIC_ENV_NOTICE_MARKER,
+    STATIC_FAIL_NOTICE_MARKER,
+)
 # スキップ通知の既存判定で使うページサイズ / ページ上限。
 SKIP_NOTICE_PAGE_SIZE = 100
 SKIP_NOTICE_MAX_PAGES = 10
@@ -62,6 +77,20 @@ SKIP_NOTICE_MAX_PAGES = 10
 
 def _get_env(key: str, default: str = "") -> str:
     return os.environ.get(key, default)
+
+
+def _sanitize_notice_detail(detail: str) -> str:
+    """失敗出力を通知本文へ埋め込む前に、dedup マーカーの偽装を取り除く."""
+    for marker in _NOTICE_MARKERS:
+        # 出力内容がマーカー文字列を含むと、次回の重複判定が誤って真になる。
+        detail = detail.replace(marker, "[marker removed]")
+    return detail
+
+
+def _code_fence(text: str) -> str:
+    """Text 中のバッククォート連より長いフェンスを返す (コードブロックを閉じさせない)."""
+    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
+    return "`" * max(3, longest + 1)
 
 
 def _reviewer_author_login(api_url: str, token: str, reviewer_name: str) -> str:
@@ -483,102 +512,25 @@ def skip_notice_already_posted(
     )
 
 
-def _post_skip_notice(api_url: str, repo: str, pr_number: int, token: str) -> None:
-    """レビュー対象外スキップの通知を PR へ一度だけ投稿する."""
-    # スキップ理由を PR へ通知して /request-review が無視されたことを可視化する。
-    # マーカー付きコメントを一度だけ投稿し、再リクエストでの重複を防ぐ。
-    notice_url = f"{api_url}/repos/{repo}/issues/{pr_number}/comments"
-    # PR 番号入りマーカーで他 PR の通知と混同しない。
-    marker = f"{SKIP_NOTICE_MARKER}-pr{pr_number}"
-    issue_url = f"{api_url}/repos/{repo}/issues/{pr_number}"
-    try:
-        # 高速パス: リポジトリ横断の降順クエリで直近100件から判定 (1リクエスト)。
-        existing = github_client.http_request(
-            "GET",
-            f"{api_url}/repos/{repo}/issues/comments"
-            f"?sort=created&direction=desc&per_page={SKIP_NOTICE_PAGE_SIZE}",
-            token,
-        )
-        if isinstance(existing, list):
-            already_posted = skip_notice_already_posted(
-                cast("list[dict[str, Any]]", existing),
-                marker,
-                issue_url,
-            )
-        else:
-            print(
-                f"[review] Unexpected comments response type: "
-                f"{type(existing).__name__}",
-                file=sys.stderr,
-            )
-            already_posted = False
-        # 直近100件に無い場合は PR スコープを全ページ走査して確実に判定する。
-        if not already_posted:
-            page = 1
-            while page <= SKIP_NOTICE_MAX_PAGES:
-                resp = github_client.http_request(
-                    "GET",
-                    f"{notice_url}?per_page={SKIP_NOTICE_PAGE_SIZE}&page={page}",
-                    token,
-                )
-                if not isinstance(resp, list) or not resp:
-                    break
-                resp_list = cast("list[dict[str, Any]]", resp)
-                if skip_notice_already_posted(resp_list, marker, issue_url):
-                    already_posted = True
-                    break
-                if len(resp_list) < SKIP_NOTICE_PAGE_SIZE:
-                    break
-                page += 1
-    except RuntimeError as e:
-        print(
-            f"[review] Failed to check existing skip notice: {e}",
-            file=sys.stderr,
-        )
-        return
-    if already_posted:
-        print("[review] Skip notification already posted; skipping.")
-        return
-    # チェック→投稿は REST 上アトミックではないが、マーカー確認で重複の
-    # 実害を実用上ほぼ排除できる (ベストエフォート)。
-    body = (
-        "**レビュー対象外**\n\n"
-        "変更が `ame_ai_review_system/` 配下のみのため、AI レビューをスキップしました "
-        "(Issue #37)。`.ame-review/config.json` の `review_include_package_dir` を "
-        "`true` にすると対象になります。\n\n"
-        f"<!-- {marker} -->"
-    )
-    try:
-        github_client.http_request(
-            "POST",
-            notice_url,
-            token,
-            body={"body": body},
-        )
-    except RuntimeError as e:
-        print(f"[review] Failed to notify skip reason: {e}", file=sys.stderr)
-
-
-def _post_limit_notice(
+def _post_pr_notice(
     api_url: str,
     repo: str,
     pr_number: int,
     token: str,
-    max_reviews: int,
+    marker_prefix: str,
+    body: str,
 ) -> None:
-    """Gate 2 のレビュー回数上限到達を PR へ一度だけ通知する.
+    """PR スコープのマーカー付き通知を一度だけ投稿する.
 
-    ``pr_max_reviews`` (Issue #129) に達してレビューをスキップすると PR 上では
-    無言のまま review が止まるため、開発者が「なぜ黙ったか」を把握できるよう
-    マーカー付きコメントを一度だけ投稿する。重複防止は対象 PR にスコープした
-    issue コメントをページング走査して判定する (リポジトリ全体の直近 N 件ではなく
-    PR 単位で判定することで、アクティブなリポジトリでも確実に検知できる)。
+    チェック→投稿は REST 上アトミックではないが、マーカー確認で重複の実害を実用上
+    ほぼ排除できる (ベストエフォート)。既存通知は PR 単位でページング走査するため、
+    コメントの多いリポジトリでも取りこぼさない。
     """
     notice_url = f"{api_url}/repos/{repo}/issues/{pr_number}/comments"
-    marker = f"{LIMIT_NOTICE_MARKER}-pr{pr_number}"
+    marker = f"{marker_prefix}-pr{pr_number}"
     issue_url = f"{api_url}/repos/{repo}/issues/{pr_number}"
+    already_posted = False
     try:
-        already_posted = False
         page = 1
         while page <= SKIP_NOTICE_MAX_PAGES:
             resp = github_client.http_request(
@@ -597,30 +549,67 @@ def _post_limit_notice(
             page += 1
     except RuntimeError as e:
         print(
-            f"[review] Failed to check existing limit notice: {e}",
+            f"[review] Failed to check existing notice ({marker_prefix}): {e}",
             file=sys.stderr,
         )
         return
     if already_posted:
-        print("[review] Limit notification already posted; skipping.")
+        print(f"[review] Notification already posted ({marker_prefix}); skipping.")
         return
-    body = (
-        "**AI レビュー回数上限に到達しました**\n\n"
-        f"この PR は既に {max_reviews} 回レビュー済みのため、"
-        "`pr_max_reviews` の上限に従い Gate 2 を終了します。\n"
-        "指摘への対応状況を確認の上、必要に応じて手動でマージしてください "
-        "(上限は `config.json` の `pr_max_reviews` で変更できます)。\n\n"
-        f"<!-- {marker} -->"
-    )
     try:
         github_client.http_request(
             "POST",
             notice_url,
             token,
-            body={"body": body},
+            body={"body": f"{body}\n\n<!-- {marker} -->"},
         )
     except RuntimeError as e:
-        print(f"[review] Failed to notify review limit: {e}", file=sys.stderr)
+        print(
+            f"[review] Failed to post notification ({marker_prefix}): {e}",
+            file=sys.stderr,
+        )
+
+
+def _post_skip_notice(api_url: str, repo: str, pr_number: int, token: str) -> None:
+    """レビュー対象外スキップの通知を PR へ一度だけ投稿する."""
+    # スキップ理由を PR へ通知して /request-review が無視されたことを可視化する。
+    _post_pr_notice(
+        api_url,
+        repo,
+        pr_number,
+        token,
+        SKIP_NOTICE_MARKER,
+        "**レビュー対象外**\n\n"
+        "変更が `ame_ai_review_system/` 配下のみのため、AI レビューをスキップしました "
+        "(Issue #37)。`.ame-review/config.json` の `review_include_package_dir` を "
+        "`true` にすると対象になります。",
+    )
+
+
+def _post_limit_notice(
+    api_url: str,
+    repo: str,
+    pr_number: int,
+    token: str,
+    max_reviews: int,
+) -> None:
+    """Gate 2 のレビュー回数上限到達を PR へ一度だけ通知する.
+
+    ``pr_max_reviews`` (Issue #129) に達するとレビューが止まるため、開発者が
+    「なぜ黙ったか」を把握できるよう通知する。
+    """
+    _post_pr_notice(
+        api_url,
+        repo,
+        pr_number,
+        token,
+        LIMIT_NOTICE_MARKER,
+        "**AI レビュー回数上限に到達しました**\n\n"
+        f"この PR は既に {max_reviews} 回レビュー済みのため、"
+        "`pr_max_reviews` の上限に従い Gate 2 を終了します。\n"
+        "指摘への対応状況を確認の上、必要に応じて手動でマージしてください "
+        "(上限は `config.json` の `pr_max_reviews` で変更できます)。",
+    )
 
 
 def _post_external_ci_notice(
@@ -631,49 +620,12 @@ def _post_external_ci_notice(
     failing: list[str],
 ) -> None:
     """外部 CI 失敗によるレビュースキップを PR へ一度だけ通知する (Issue #140)."""
-    notice_url = f"{api_url}/repos/{repo}/issues/{pr_number}/comments"
-    marker = f"{EXTERNAL_CI_NOTICE_MARKER}-pr{pr_number}"
-    issue_url = f"{api_url}/repos/{repo}/issues/{pr_number}"
-    try:
-        existing = github_client.http_request(
-            "GET",
-            f"{api_url}/repos/{repo}/issues/comments"
-            f"?sort=created&direction=desc&per_page={SKIP_NOTICE_PAGE_SIZE}",
-            token,
-        )
-        already_posted = False
-        if isinstance(existing, list):
-            already_posted = skip_notice_already_posted(
-                cast("list[dict[str, Any]]", existing), marker, issue_url
-            )
-        # 直近100件に無い場合は PR スコープを全ページ走査して確実に判定する。
-        if not already_posted:
-            page = 1
-            while page <= SKIP_NOTICE_MAX_PAGES:
-                resp = github_client.http_request(
-                    "GET",
-                    f"{notice_url}?per_page={SKIP_NOTICE_PAGE_SIZE}&page={page}",
-                    token,
-                )
-                if not isinstance(resp, list) or not resp:
-                    break
-                resp_list = cast("list[dict[str, Any]]", resp)
-                if skip_notice_already_posted(resp_list, marker, issue_url):
-                    already_posted = True
-                    break
-                if len(resp_list) < SKIP_NOTICE_PAGE_SIZE:
-                    break
-                page += 1
-    except RuntimeError as e:
-        print(
-            f"[review] Failed to check existing external CI notice: {e}",
-            file=sys.stderr,
-        )
-        return
-    if already_posted:
-        print("[review] External CI notice already posted; skipping.")
-        return
-    body = (
+    _post_pr_notice(
+        api_url,
+        repo,
+        pr_number,
+        token,
+        EXTERNAL_CI_NOTICE_MARKER,
         "**外部 CI 失敗のため AI レビューを見送りました**\n\n"
         "このコミットの必須 CI チェックが失敗中のため、AI レビューをスキップしました "
         "(Issue #140)。\n\n"
@@ -681,13 +633,78 @@ def _post_external_ci_notice(
         + "".join(f"- `{name}`\n" for name in failing)
         + "\nCI を修正してから `/request-review` を再実行してください。\n"
         "(`config.json` の `pr_review_require_external_ci` を `false` にすると"
-        "このゲートを無効化できます)。\n\n"
-        f"<!-- {marker} -->"
+        "このゲートを無効化できます)。",
     )
-    try:
-        github_client.http_request("POST", notice_url, token, body={"body": body})
-    except RuntimeError as e:
-        print(f"[review] Failed to notify external CI skip: {e}", file=sys.stderr)
+
+
+def _post_static_env_notice(
+    api_url: str,
+    repo: str,
+    pr_number: int,
+    token: str,
+    missing_tools: list[str],
+) -> None:
+    """ランナー環境の不足で静的解析の一部を飛ばしたことを PR へ通知する (Issue #177)."""
+    if "pre-commit" in missing_tools:
+        # pre-commit 自体が無いと全フックが未実行になるため、「残りの静的解析」は存在しない。
+        # 将来ほかのツール名が併記されても、この文言を優先する。
+        body = (
+            "**静的解析を実行できませんでした（ランナー環境の不足）**\n\n"
+            "`pre-commit` がランナーに無いため、静的解析を実行できませんでした "
+            "(Issue #177)。AI レビューは続行します。\n\n"
+            "`pre-commit` を導入すると静的解析も実行されます。"
+        )
+    else:
+        body = (
+            "**静的解析の一部をランナー環境の不足でスキップしました**\n\n"
+            "以下のツールがランナーに無いため、該当フックを飛ばして残りの静的解析と "
+            "AI レビューを続行しました (Issue #177)。\n\n"
+            + "".join(f"- `{name}`\n" for name in missing_tools)
+            + "\nこれらのフックは検査されていません。`language: system` のフックは "
+            "実行環境にツールがあることを前提とするため、ランナーへ導入すると検査されます。"
+        )
+    _post_pr_notice(
+        api_url,
+        repo,
+        pr_number,
+        token,
+        STATIC_ENV_NOTICE_MARKER,
+        body,
+    )
+
+
+def _post_static_fail_notice(
+    api_url: str,
+    repo: str,
+    pr_number: int,
+    token: str,
+    detail: str,
+    *,
+    skipped_tools: tuple[str, ...] = (),
+) -> None:
+    """静的解析エラーでレビューを見送ったことを PR へ通知する (Issue #177)."""
+    # 出力全文はログ側にあり、コメントには先頭だけを載せて長さを抑える。
+    sanitized = _sanitize_notice_detail(detail[:STATIC_FAIL_DETAIL_LIMIT])
+    if len(detail) > STATIC_FAIL_DETAIL_LIMIT:
+        sanitized += "\n... (以降省略。全文は Actions のログを参照)"
+    skipped_note = ""
+    if skipped_tools:
+        skipped_note = "\n\n未実行のツール (ランナーに無い): " + ", ".join(
+            f"`{name}`" for name in skipped_tools
+        )
+    # 出力中のバッククォート連より長いフェンスを使い、コードブロックが途中で閉じないようにする。
+    fence = _code_fence(sanitized)
+    _post_pr_notice(
+        api_url,
+        repo,
+        pr_number,
+        token,
+        STATIC_FAIL_NOTICE_MARKER,
+        "**静的解析エラーのため AI レビューを見送りました**\n\n"
+        "Circuit Breaker が pre-commit の失敗を検出したため、AI レビューを"
+        "スキップしました (Issue #177)。エラーを解消してから `/request-review` を"
+        "再実行してください。" + skipped_note + f"\n\n{fence}\n{sanitized}\n{fence}",
+    )
 
 
 def _run_engine_text(
@@ -868,33 +885,52 @@ def cmd_review(args: argparse.Namespace) -> int:
     if review_config.load_config().get("pr_review_require_static_checks", True):
         print("[review] Running static analysis pre-check (ruff/mypy/semgrep)...")
         try:
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "ame_ai_review_system.static_precheck",
-                    "--files-from-stdin",
-                ],
-                input=changed_files.encode(),
-                capture_output=True,
-                check=False,
+            precheck = static_precheck.run_precheck(
+                [f for f in changed_files.splitlines() if f.strip()],
+                str(PROJ_ROOT),
             )
-            if result.returncode != 0:
-                # 失敗理由を捨てると、ツール不在による全スキップ (無言の劣化) に気付けない。
-                detail = (
-                    (result.stdout + result.stderr).decode("utf-8", "replace").strip()
-                )
-                if detail:
-                    print(f"[review] Static analysis output:\n{detail}")
-                print("[review] Static analysis failed. Skipping AI review.")
-                print(
-                    "[review] 静的解析エラーを解消してから /request-review を再実行してください。",
-                )
-                return 0
         except (subprocess.SubprocessError, OSError) as e:
             print(f"[review] Static precheck error: {e}", file=sys.stderr)
             return 1
-        print("[review] Static analysis passed. Proceeding to AI review.")
+        if not precheck.ok:
+            # 失敗理由を捨てると、ツール不在による全スキップ (無言の劣化) に気付けない。
+            if precheck.detail:
+                print(f"[review] Static analysis output:\n{precheck.detail}")
+            print("[review] Static analysis failed. Skipping AI review.")
+            # Issue #177: ログだけだと PR 画面から「レビュー済み」と区別が付かないため、
+            # 見送りの理由を PR にも残す。
+            _post_static_fail_notice(
+                api_url,
+                repo,
+                pr_number,
+                token,
+                precheck.detail,
+                skipped_tools=precheck.missing_tools,
+            )
+            print(
+                "[review] 静的解析エラーを解消してから /request-review を再実行してください。",
+            )
+            return 0
+        if precheck.missing_tools:
+            # Issue #177: `language: system` のフックが要求するツールがランナーに無いだけの
+            # 状態を「指摘」として扱うと、AI レビューごと恒久的に走らなくなる。理由を PR に
+            # 残したうえで、残りのフック結果とレビューを続行する。
+            if precheck.detail:
+                print(f"[review] Static analysis output:\n{precheck.detail}")
+            print(
+                "[review] Static analysis skipped missing tools: "
+                + ", ".join(precheck.missing_tools)
+                + "; continuing to AI review.",
+            )
+            _post_static_env_notice(
+                api_url,
+                repo,
+                pr_number,
+                token,
+                list(precheck.missing_tools),
+            )
+        else:
+            print("[review] Static analysis passed. Proceeding to AI review.")
 
     # Issue #140: 外部 CI (リポジトリ自身の push/PR トリガー CI) の合否ゲート。
     # static 解析とは独立に、同一コミットの check runs に失敗があればレビューをスキップする。

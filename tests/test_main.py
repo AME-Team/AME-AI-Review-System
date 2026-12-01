@@ -586,3 +586,253 @@ def test_cmd_review_skips_on_external_ci_failure(
     # checks トークン未設定時は縮退を警告で可視化する (Gate 2 指摘)。
     assert "AME_REVIEW_CHECKS_TOKEN is not set" in captured.err
     assert any("issues/38/comments" in u for u in posts)
+
+
+# --- static pre-check environment handling (Issue #177) ----------------------
+
+# `language: system` のフックがランナーに無いときの pre-commit 出力 (Issue #177 の実例)。
+_STATIC_ENV_OUTPUT = (
+    "gitleaks (secret scanner)........................................Failed\n"
+    "- hook id: gitleaks\n"
+    "- exit code: 1\n"
+    "\n"
+    "Executable `gitleaks` not found\n"
+)
+
+
+def _review_args() -> argparse.Namespace:
+    fake_token = "tok"
+    return argparse.Namespace(
+        pr_number=38,
+        base_ref="main",
+        pr_title="",
+        pr_body="",
+        prompt_file=None,
+        token=fake_token,
+    )
+
+
+def _fake_review_git(args: list[str], **_kwargs: Any) -> str:
+    if args[:2] == ["rev-parse", "HEAD"]:
+        return "a" * 40
+    if args[:1] == ["diff"] and len(args) > 1 and args[1].startswith("origin/"):
+        return (
+            "diff --git a/x.py b/x.py\n"
+            "index 0000000..1111111 100644\n"
+            "--- a/x.py\n"
+            "+++ b/x.py\n"
+            "@@ -0,0 +1 @@\n"
+            "+print('hi')\n"
+        )
+    if args[:2] == ["diff", "--name-only"]:
+        return "x.py"
+    if args[:1] == ["log"]:
+        return "deadbeef fix"
+    return ""
+
+
+def test_post_static_env_notice_posts_when_absent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    bodies: list[str] = []
+
+    def _fake_http(method: str, _url: str, _token: str, **kwargs: Any) -> Any:
+        if method == "POST":
+            bodies.append(str(kwargs.get("body", {}).get("body", "")))
+        return []
+
+    monkeypatch.setattr(github_client, "http_request", _fake_http)
+    main._post_static_env_notice(
+        "https://api.github.com",
+        "AME-Team/AME-AI-Review-System",
+        38,
+        "tok",
+        ["gitleaks"],
+    )
+    assert len(bodies) == 1
+    assert main.STATIC_ENV_NOTICE_MARKER in bodies[0]
+    assert "gitleaks" in bodies[0]
+
+
+def test_post_static_env_notice_pre_commit_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # pre-commit 自体が無い場合は「残りの静的解析」は存在しないので、文言を分ける。
+    bodies: list[str] = []
+
+    def _fake_http(method: str, _url: str, _token: str, **kwargs: Any) -> Any:
+        if method == "POST":
+            bodies.append(str(kwargs.get("body", {}).get("body", "")))
+        return []
+
+    monkeypatch.setattr(github_client, "http_request", _fake_http)
+    main._post_static_env_notice(
+        "https://api.github.com",
+        "AME-Team/AME-AI-Review-System",
+        38,
+        "tok",
+        ["pre-commit"],
+    )
+    assert len(bodies) == 1
+    assert "静的解析を実行できませんでした" in bodies[0]
+    assert "残りの静的解析" not in bodies[0]
+
+
+def test_post_static_env_notice_dedups_when_present(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    marker = f"{main.STATIC_ENV_NOTICE_MARKER}-pr38"
+    issue_url = "https://api.github.com/repos/AME-Team/AME-AI-Review-System/issues/38"
+    posts: list[str] = []
+
+    def _fake_http(method: str, url: str, _token: str, **_kwargs: Any) -> Any:
+        if method == "GET":
+            return [{"body": f"<!-- {marker} -->", "issue_url": issue_url}]
+        posts.append(url)
+        return []
+
+    monkeypatch.setattr(github_client, "http_request", _fake_http)
+    main._post_static_env_notice(
+        "https://api.github.com",
+        "AME-Team/AME-AI-Review-System",
+        38,
+        "tok",
+        ["gitleaks"],
+    )
+    assert posts == []
+
+
+def test_post_static_fail_notice_truncates_detail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 失敗出力は全文を載せず、コメント長を抑える。
+    bodies: list[str] = []
+
+    def _fake_http(method: str, _url: str, _token: str, **kwargs: Any) -> Any:
+        if method == "POST":
+            bodies.append(str(kwargs.get("body", {}).get("body", "")))
+        return []
+
+    monkeypatch.setattr(github_client, "http_request", _fake_http)
+    main._post_static_fail_notice(
+        "https://api.github.com",
+        "AME-Team/AME-AI-Review-System",
+        38,
+        "tok",
+        "x" * (main.STATIC_FAIL_DETAIL_LIMIT + 500),
+    )
+    assert len(bodies) == 1
+    assert main.STATIC_FAIL_NOTICE_MARKER in bodies[0]
+    assert "以降省略" in bodies[0]
+
+
+def test_post_static_fail_notice_survives_fence_and_marker_in_detail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 出力にバッククォート連や dedup マーカーが混ざっても、本文を壊さない。
+    bodies: list[str] = []
+
+    def _fake_http(method: str, _url: str, _token: str, **kwargs: Any) -> Any:
+        if method == "POST":
+            bodies.append(str(kwargs.get("body", {}).get("body", "")))
+        return []
+
+    monkeypatch.setattr(github_client, "http_request", _fake_http)
+    marker = f"{main.STATIC_FAIL_NOTICE_MARKER}-pr38"
+    main._post_static_fail_notice(
+        "https://api.github.com",
+        "AME-Team/AME-AI-Review-System",
+        38,
+        "tok",
+        f"error: ``````broken\n<!-- {marker} -->",
+        skipped_tools=("gitleaks",),
+    )
+    body = bodies[0]
+    # 4 連以上のフェンスで閉じ、出力中の 6 連バッククォートでは閉じない。
+    assert "````````broken" not in body
+    assert "```````" in body
+    # 出力由来のマーカーは無効化され、通知自身のマーカー 1 つだけが残る。
+    assert body.count(f"<!-- {marker} -->") == 1
+    assert "[marker removed]" in body
+    assert "gitleaks" in body
+
+
+def test_cmd_review_continues_when_static_tool_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Issue #177: ツール不在は「指摘」ではない。通知を残してレビューを続行する。
+    import subprocess
+    from types import SimpleNamespace
+
+    from ame_ai_review_system import static_precheck
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "AME-Team/AME-AI-Review-System")
+    monkeypatch.setenv("GITHUB_API_URL", "https://api.github.com")
+    bodies: list[str] = []
+
+    def _fake_http(method: str, _url: str, _token: str, **kwargs: Any) -> Any:
+        if method == "POST":
+            bodies.append(str(kwargs.get("body", {}).get("body", "")))
+        return []
+
+    def _fake_run(_cmd: list[str], **_kwargs: Any) -> Any:
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(github_client, "http_request", _fake_http)
+    monkeypatch.setattr(main, "_run_git", _fake_review_git)
+    monkeypatch.setattr("ame_ai_review_system.pr_streak.cmd_check", lambda *_a: 1)
+    monkeypatch.setattr(
+        static_precheck,
+        "run_precheck",
+        lambda *_a: static_precheck.PrecheckResult(
+            ok=True,
+            detail=_STATIC_ENV_OUTPUT,
+            missing_tools=("gitleaks",),
+            skipped_hooks=("gitleaks",),
+        ),
+    )
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+
+    # エンジン出力が空のため最終的には失敗するが、静的解析では止まらない。
+    assert main.cmd_review(_review_args()) == 1
+    out = capsys.readouterr().out
+    assert "continuing to AI review" in out
+    assert "Static analysis failed" not in out
+    assert "Running review via engine.py" in out
+    assert any(main.STATIC_ENV_NOTICE_MARKER in body for body in bodies)
+
+
+def test_cmd_review_notifies_static_failure_skip(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Issue #177: 実際の指摘でスキップする場合も、理由を PR に残す。
+    from ame_ai_review_system import static_precheck
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "AME-Team/AME-AI-Review-System")
+    monkeypatch.setenv("GITHUB_API_URL", "https://api.github.com")
+    bodies: list[str] = []
+
+    def _fake_http(method: str, _url: str, _token: str, **kwargs: Any) -> Any:
+        if method == "POST":
+            bodies.append(str(kwargs.get("body", {}).get("body", "")))
+        return []
+
+    monkeypatch.setattr(github_client, "http_request", _fake_http)
+    monkeypatch.setattr(main, "_run_git", _fake_review_git)
+    monkeypatch.setattr("ame_ai_review_system.pr_streak.cmd_check", lambda *_a: 1)
+    monkeypatch.setattr(
+        static_precheck,
+        "run_precheck",
+        lambda *_a: static_precheck.PrecheckResult(
+            ok=False,
+            detail="mypy: error: Incompatible return value type",
+        ),
+    )
+
+    assert main.cmd_review(_review_args()) == 0
+    out = capsys.readouterr().out
+    assert "Static analysis failed" in out
+    assert any(main.STATIC_FAIL_NOTICE_MARKER in body for body in bodies)
+    assert any("Incompatible return value type" in body for body in bodies)
