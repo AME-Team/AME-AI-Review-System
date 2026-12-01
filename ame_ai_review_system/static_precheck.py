@@ -1,7 +1,7 @@
 """Static analysis pre-check for PR review Circuit Breaker.
 
-pr_review.sh の前段で pre-commit を実行し、1件でもエラーが
-あれば非ゼロで終了する。AIレビューの無駄な起動をスキップする (Circuit Breaker)。
+PR レビュー (Gate 2) の前段で pre-commit を実行し、1件でもエラーがあれば
+AI レビューの無駄な起動をスキップする (Circuit Breaker)。
 
 CI (ci.yml) と同じ pre-commit フックを使用することで、Gate 1 と CI のチェック内容を
 完全に同期させる。
