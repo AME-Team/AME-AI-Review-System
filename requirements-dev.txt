@@ -17,5 +17,8 @@ pytest
 ruff==0.16.1
 semgrep
 sqlfluff
-types-PyYAML
+# 6.0.12.20261122 のスタブは yaml.safe_dump の width を Unknown として公開し、
+# 既存コード (ame_ai_review_system/precommit_review.py) が pyright strict で落ちる。
+# 上流の修正が出るまで、pyright が通る版に固定する。
+types-PyYAML==6.0.12.20260906
 yamllint
