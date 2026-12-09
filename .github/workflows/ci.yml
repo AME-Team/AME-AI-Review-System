@@ -167,7 +167,11 @@ jobs:
             echo "Invalid BASE_REF: $BASE_REF" >&2
             exit 1
           fi
-          git fetch origin "$BASE_REF" --depth=1
+          # `--depth=1` は base を shallow 化し、PR ブランチとの merge-base を
+          # 失わせる。main が進んだ PR では次の `origin/$BASE_REF...HEAD` が
+          # "no merge base" で落ちる (#199)。checkout は fetch-depth: 0 で
+          # 全履歴を持っているため、深さを指定せず最新の base を取得する。
+          git fetch --no-tags origin "$BASE_REF"
 
       - name: Compute changed files (PR diff)
         id: changed_files
