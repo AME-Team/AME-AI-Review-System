@@ -16,13 +16,13 @@ import zipfile
 
 whl = sys.argv[1]
 assets = [
-    "ame_ai_review_system/.semgrep/rules.yml",
     "ame_ai_review_system/config.json",
     "ame_ai_review_system/review_prompt.txt",
     "ame_ai_review_system/engines/ts/package.json",
     "ame_ai_review_system/engines/ts/opencode.mjs",
     "ame_ai_review_system/engines/ts/retry.mjs",
-    "ame_ai_review_system/templates/precommit/python.yaml",
+    "ame_ai_review_system/server/config.py",
+    "ame_ai_review_system/job_runner.py",
 ]
 names = zipfile.ZipFile(whl).namelist()
 print(f"Inspecting {whl}...")

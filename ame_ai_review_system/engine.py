@@ -48,7 +48,7 @@ _THINKING_LEVELS: tuple[str, ...] = ("low", "medium", "high")
 _MODEL_RE = re.compile(r"^[-\w./:@ ]+$")
 
 # Issue #40: エンジン情報バナー (model/thinking/sdk) の出力可否。
-# 親プロセス (precommit_review / main / reply) が config トグルを読んで注入する。
+# 親プロセス (main / reply) が config トグルを読んで注入する。
 _ENGINE_INFO_ENV = "AME_ENGINE_SHOW_INFO"
 
 

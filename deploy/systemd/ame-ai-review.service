@@ -1,0 +1,31 @@
+[Unit]
+Description=AME AI Review System (resident PR review server)
+Documentation=https://github.com/AME-Team/AME-AI-Review-System
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ame-review
+Group=ame-review
+WorkingDirectory=/var/lib/ame-ai-review
+EnvironmentFile=-/etc/ame-ai-review/env
+ExecStart=/opt/ame-ai-review/venv/bin/ame-ai-reviewer serve --config /etc/ame-ai-review/server.json
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+KillMode=mixed
+
+# Hardening: the daemon only needs its state dir and config dir.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/ame-ai-review
+StateDirectory=ame-ai-review
+StateDirectoryMode=0750
+UMask=0077
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

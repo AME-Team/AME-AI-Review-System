@@ -10,11 +10,9 @@
     "lint": "oxlint && eslint --max-warnings=0 \"src/**/*.{ts,tsx}\"",
     "typecheck": "tsc --noEmit -p tsconfig.app.json",
     "test": "vitest run",
-    "preview": "vite preview",
-    "generate:header-image": "tsx scripts/generate-header-image.ts"
+    "preview": "vite preview"
   },
   "dependencies": {
-    "@xyflow/react": "^12.11.2",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"
   },

@@ -33,24 +33,12 @@ if TYPE_CHECKING:
 
 from . import paths
 
-# Issue #134: LOW/INFO のみ連続時の escape 閾値 (固定)。Gate 1 (precommit_review) と
-# Gate 2 (pr_streak) で共有し、両者の非対称化を防ぐ。
+# LOW/INFO のみ連続時の escape 閾値 (固定)。PR レビュー (pr_streak) が参照する。
 LOW_STREAK_THRESHOLD = 2
 
 _DEFAULTS: dict[str, Any] = {
-    "precommit_review_enabled": True,
-    "precommit_require_static_checks": True,
-    "pr_review_require_static_checks": True,
-    # Issue #140: Gate 2 で外部 CI (リポジトリ自身の push/PR トリガー CI) の合否を
-    # ゲートする (既定 false = オプトイン)。true のとき HEAD SHA の check runs に
-    # 失敗 (failure/cancelled 等) があれば AI レビューをスキップする。
-    "pr_review_require_external_ci": False,
-    # Issue #129: 無限レビュー防止のための AI レビュー回数上限。Gate2 (PR) は総レビュー
-    # 回数のハード上限、Gate1 (pre-commit) も Issue #134 以降は重大度によらない総
-    # ラウンド数上限として扱う (LOW 連続の escape は LOW_STREAK_THRESHOLD で別途制御)。
-    "precommit_max_reviews": 3,
+    # Issue #129: 無限レビュー防止のための AI レビュー回数上限 (PR レビューの総数)。
     "pr_max_reviews": 3,
-    "ai_review_enforce_no_skip": True,
     # Issue #37: 移植先で vendored した ame_ai_review_system 配下は既定でレビュー対象外。
     "review_include_package_dir": False,
     # Issue #55 B1: テストのみのステージ時にテスト対象モジュールの実装コンテキストを
@@ -59,12 +47,7 @@ _DEFAULTS: dict[str, Any] = {
     # Issue #137: ブランチ累積差分 (git diff <base>...HEAD) はステージ済み差分と大きく
     # 重複し、reasoning 予算枯渇 (finish=length) の要因となるため既定で含めない。
     "include_branch_diff": False,
-    "precommit_engine": "auto",
-    "precommit_model": None,
-    "precommit_thinking": None,
-    "precommit_review_budget_usd": None,
     # Issue #40: レビューエンジン情報 (engine/model/thinking) の表示トグル (既定=表示)。
-    "show_engine_info_gate1": True,
     "show_engine_info_gate2": True,
     # Issue #37: 壊れたレビュー JSON を修復する際に使うモデル (省略時は本体と同じ)。
     "review_repair_model": None,
@@ -356,19 +339,6 @@ def stale_threshold(config: Mapping[str, Any] | None = None) -> float:
     return value if 0.0 < value <= 1.0 else float(_DEFAULTS["stale_jaccard_threshold"])
 
 
-def pr_review_require_external_ci(
-    config: Mapping[str, Any] | None = None,
-) -> bool:
-    """外部 CI ゲートの有効/無効を返す (既定 False, Issue #140)."""
-    cfg = config if config is not None else load_config()
-    # 既定値は _DEFAULTS を単一の情報源とする (default= のハードコードで二重管理しない)。
-    return config_bool(
-        cfg,
-        "pr_review_require_external_ci",
-        default=bool(_DEFAULTS["pr_review_require_external_ci"]),
-    )
-
-
 def _max_reviews(raw: object, default: int) -> int:
     """レビュー回数上限を ``int`` として検証して返す (既定値フォールバック).
 
@@ -380,27 +350,6 @@ def _max_reviews(raw: object, default: int) -> int:
     except (TypeError, ValueError):
         return default
     return value if value >= 1 else default
-
-
-def precommit_max_reviews(config: Mapping[str, Any] | None = None) -> int:
-    """Gate 1 (pre-commit) の重大度によらない総レビュー回数ハード上限を返す (既定 3, Issue #134).
-
-    LOW 連続の有無に関わらず、この回数に達したら blocking 指摘が残っていても
-    コミットを許可して Gate 1 を終了する。LOW/INFO のみ連続の escape 閾値は
-    ``LOW_STREAK_THRESHOLD`` (固定 2) で別途制御する。
-
-    総ラウンド上限が ``LOW_STREAK_THRESHOLD`` 以下だと LOW 連続の escape より先に
-    blocking が通過し Gate 1 のブロック機能を暗黙に弱めるため、最小値は
-    ``LOW_STREAK_THRESHOLD + 1`` にクランプする (Issue #134)。``0`` 以下・不正値は
-    既定値 3 へフォールバックする。``precommit_*`` キーのためグローバル設定
-    (Issue #120) からも取り込まれる。
-    """
-    cfg = config if config is not None else load_config()
-    value = _max_reviews(
-        cfg.get("precommit_max_reviews", _DEFAULTS["precommit_max_reviews"]),
-        int(_DEFAULTS["precommit_max_reviews"]),
-    )
-    return max(value, LOW_STREAK_THRESHOLD + 1)
 
 
 def pr_max_reviews(config: Mapping[str, Any] | None = None) -> int:

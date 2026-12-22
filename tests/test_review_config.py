@@ -47,26 +47,6 @@ def test_is_review_command_negative() -> None:
     assert not is_review_command("通常の返信コメントです")
 
 
-def test_load_config_default_disabled() -> None:
-    os.environ.pop("AME_REVIEW_CONFIG", None)
-    cfg = load_config()
-    assert "push_review_enabled" not in cfg
-    assert cfg["engine"] == "claude"
-    # Issue #55 I3: model 既定は None (claude は engine.py 側で sonnet にフォールバック)。
-    assert cfg["model"] is None
-    assert cfg["review_model"] is None
-    # Issue #107: 既定 thinking は reasoning 予算枯渇を避けるため low。
-    assert cfg["thinking"] == "low"
-    assert cfg["review_budget_usd"] == pytest.approx(2.0)
-    assert cfg["reply_budget_usd"] == pytest.approx(0.2)
-    # Issue #40: エンジン情報バナーは既定で表示。
-    assert cfg["show_engine_info_gate1"] is True
-    assert cfg["show_engine_info_gate2"] is True
-    # Issue #129: レビュー回数上限は Gate1 / Gate2 とも既定 3。
-    assert cfg["precommit_max_reviews"] == 3
-    assert cfg["pr_max_reviews"] == 3
-
-
 def test_load_config_reads_file() -> None:
     old = os.environ.get("AME_REVIEW_CONFIG")
     old_user = os.environ.get("AME_REVIEW_USER_CONFIG")
@@ -112,47 +92,6 @@ def test_cli_is_review_command() -> None:
 # ---------------------------
 # Issue #129: レビュー回数上限アクセサ
 # ---------------------------
-
-
-def test_precommit_max_reviews_default() -> None:
-    assert review_config.precommit_max_reviews() == 3
-
-
-def test_precommit_max_reviews_custom() -> None:
-    assert review_config.precommit_max_reviews({"precommit_max_reviews": 5}) == 5
-
-
-def test_precommit_max_reviews_invalid_falls_back() -> None:
-    # 0 / 負値 / 非 int は「上限なし = 無限レビュー」を許さないため既定 3 へ。
-    assert review_config.precommit_max_reviews({"precommit_max_reviews": 0}) == 3
-    assert review_config.precommit_max_reviews({"precommit_max_reviews": -1}) == 3
-    assert review_config.precommit_max_reviews({"precommit_max_reviews": "abc"}) == 3
-    assert review_config.precommit_max_reviews({}) == 3
-
-
-def test_precommit_max_reviews_clamped_to_low_streak_plus_one() -> None:
-    # Issue #134: LOW 連続 escape (固定 2) より先に blocking が通過しないよう、
-    # 総ラウンド上限の最小値は LOW_STREAK_THRESHOLD + 1 (=3) にクランプする。
-    assert (
-        review_config.precommit_max_reviews({"precommit_max_reviews": 1})
-        == review_config.LOW_STREAK_THRESHOLD + 1
-    )
-    assert (
-        review_config.precommit_max_reviews({"precommit_max_reviews": 2})
-        == review_config.LOW_STREAK_THRESHOLD + 1
-    )
-    # クランプ境界以上はそのまま反映される。
-    assert review_config.precommit_max_reviews({"precommit_max_reviews": 3}) == 3
-    assert review_config.precommit_max_reviews({"precommit_max_reviews": 4}) == 4
-
-
-def test_low_streak_threshold_shared_across_gates() -> None:
-    # Issue #134: Gate 1 と Gate 2 の LOW 連続閾値は単一の共有定数を参照し、
-    # 片方だけ変更されて非対称化しないこと。
-    from ame_ai_review_system import pr_streak, precommit_review
-
-    assert precommit_review._LOW_STREAK_THRESHOLD == review_config.LOW_STREAK_THRESHOLD
-    assert pr_streak._STREAK_THRESHOLD == review_config.LOW_STREAK_THRESHOLD
 
 
 def test_pr_max_reviews_default() -> None:
@@ -941,17 +880,3 @@ def test_include_branch_diff_string_false() -> None:
 # ---------------------------
 # pr_review_require_external_ci (Issue #140)
 # ---------------------------
-
-
-def test_pr_review_require_external_ci_default_false() -> None:
-    assert review_config.pr_review_require_external_ci({}) is False
-
-
-def test_pr_review_require_external_ci_reads_config() -> None:
-    cfg = {"pr_review_require_external_ci": True}
-    assert review_config.pr_review_require_external_ci(cfg) is True
-
-
-def test_pr_review_require_external_ci_string_true() -> None:
-    cfg = {"pr_review_require_external_ci": "true"}
-    assert review_config.pr_review_require_external_ci(cfg) is True

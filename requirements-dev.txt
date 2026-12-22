@@ -7,6 +7,8 @@
 #   uv venv .venv --python 3.12 && uv pip install -r requirements-dev.txt
 #   (.venv/bin を有効化すれば pre-commit run がすべてのフックを呼べる)
 codespell
+cryptography
+typing-extensions
 claude-agent-sdk
 google-antigravity
 mypy

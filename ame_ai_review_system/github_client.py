@@ -252,27 +252,13 @@ def resolve_review_thread(pr_number: int, comment_id: int, token: str) -> None:
 MAX_CHECK_RUN_PAGES = 10
 
 
-def list_commit_check_runs(
-    api_url: str, repo: str, ref: str, token: str
-) -> list[dict[str, Any]]:
-    """コミット (ref) の全 check runs を返す (ページング対応, Issue #140)."""
-    owner, name = repo.split("/", 1)
-    runs: list[dict[str, Any]] = []
-    per_page = 100
-    for page in range(1, MAX_CHECK_RUN_PAGES + 1):
-        url = (
-            f"{api_url}/repos/{owner}/{name}/commits/{ref}/check-runs"
-            f"?per_page={per_page}&page={page}"
-        )
-        data = http_request("GET", url, token)
-        if not isinstance(data, dict):
-            break
-        data_dict: dict[str, Any] = cast("dict[str, Any]", data)
-        raw_runs = data_dict.get("check_runs")
-        if not isinstance(raw_runs, list):
-            break
-        page_runs: list[dict[str, Any]] = cast("list[dict[str, Any]]", raw_runs)
-        runs.extend(page_runs)
-        if len(page_runs) < per_page:
-            break
-    return runs
+def get_pull_request(
+    api_url: str, repo: str, pr_number: int, token: str
+) -> dict[str, Any]:
+    """Fetch one pull request and return the JSON object."""
+    url = f"{api_url}/repos/{repo}/pulls/{pr_number}"
+    data = http_request("GET", url, token)
+    if not isinstance(data, dict):
+        msg = f"unexpected pull request response for {repo}#{pr_number}"
+        raise TypeError(msg)
+    return cast("dict[str, Any]", data)

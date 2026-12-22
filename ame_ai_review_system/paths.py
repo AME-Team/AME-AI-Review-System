@@ -104,6 +104,9 @@ def tracked_config_path() -> Path:
 
 
 def prompt_path() -> Path:
+    override = os.environ.get("AME_REVIEW_PROMPT")
+    if override:
+        return Path(override)
     found = _first_existing(
         ame_review_dir() / "review_prompt.txt",
         package_dir() / "review_prompt.txt",
