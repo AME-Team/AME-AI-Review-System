@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import signal
+import sqlite3
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,7 +19,7 @@ from ame_ai_review_system.server.auth import AuthError, GitHubAppAuth
 from ame_ai_review_system.server.config import ConfigError, ServerConfig
 from ame_ai_review_system.server.store import Store
 from ame_ai_review_system.server.worker import execute_job
-from ame_ai_review_system.server.workspaces import WorkspaceManager
+from ame_ai_review_system.server.workspaces import WorkspaceError, WorkspaceManager
 
 MAX_WEBHOOK_BYTES = 25 * 1024 * 1024
 LEASE_GRACE_SECONDS = 600.0
@@ -88,11 +89,9 @@ class WebhookHandler(BaseHTTPRequestHandler):
         except (ConfigError, AuthError, ValueError, TypeError) as exc:
             logger.warning("webhook rejected: %s", exc)
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-        except Exception:
+        except (RuntimeError, OSError) as exc:
             logger.exception("webhook handler failed")
-            self._send_json(
-                HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "internal error"}
-            )
+            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
 
     def _handle_webhook(self) -> None:
         content_length_raw = self.headers.get("Content-Length", "0")
@@ -209,8 +208,8 @@ def _dispatcher_loop(
         try:
             httpd.store.recover_expired_leases()
             job = httpd.store.claim_next(worker_id, lease_seconds=lease_seconds)
-        except Exception:
-            logger.exception("failed to claim next job")
+        except (sqlite3.Error, OSError) as exc:
+            logger.warning("failed to claim next job: %s", exc)
             stop_event.wait(config.workers.poll_interval_sec)
             continue
         if job is None:
@@ -244,7 +243,14 @@ def _dispatcher_loop(
                 store=httpd.store,
                 workspaces=httpd.workspaces,
             )
-        except Exception as exc:
+        except (
+            AuthError,
+            ConfigError,
+            WorkspaceError,
+            RuntimeError,
+            OSError,
+            ValueError,
+        ) as exc:
             logger.exception("job %d crashed", job.id)
             if job.attempts < job.max_attempts:
                 httpd.store.requeue(job.id, error=str(exc))
