@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import os
 import shutil
 import socket
@@ -127,8 +128,6 @@ def _spawn_server(host: str, port: int) -> None:
         if _server_reachable(host, port):
             log_file.close()
             return
-        if proc.poll() is not None:
-            break
         time.sleep(_POLL_INTERVAL_SECONDS)
     # 起動プロセスの失敗 (EADDRINUSE 等) や一時的な未応答でも、既存サーバーが
     # 立ち上がっている場合はそれを利用する (Issue #113)。
@@ -164,9 +163,21 @@ def ensure_opencode_server() -> None:
     host, port = parts
     if not _is_localhost(host):
         return
-    if _server_reachable(host, port):
-        return
-    _spawn_server(host, port)
+    lock_path = Path(tempfile.gettempdir()) / f"ame-opencode-serve-{port}.lock"
+    lock_file = None
+    try:
+        lock_file = lock_path.open("w")
+        fcntl.flock(lock_file, fcntl.LOCK_EX)
+    except OSError:
+        lock_file = None
+    try:
+        if _server_reachable(host, port):
+            return
+        _spawn_server(host, port)
+    finally:
+        if lock_file is not None:
+            fcntl.flock(lock_file, fcntl.LOCK_UN)
+            lock_file.close()
 
 
 class OpencodeTsAdapter:

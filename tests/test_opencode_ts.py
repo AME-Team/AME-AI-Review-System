@@ -69,3 +69,27 @@ def test_run_omits_variant_when_thinking_unknown(
         {"thinking": "bogus", "timeout": 600},
     )
     assert "--variant" not in calls[0][2]
+
+
+def test_spawn_server_keeps_waiting_when_spawned_process_exits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = {"n": 0}
+
+    def fake_reachable(_host: str, _port: int) -> bool:
+        calls["n"] += 1
+        return calls["n"] >= 3
+
+    class _FakeProc:
+        def poll(self) -> int:
+            return 0
+
+        def terminate(self) -> None:
+            pass
+
+    monkeypatch.setattr(opencode_ts, "_find_opencode_bin", lambda: "/bin/true")
+    monkeypatch.setattr(opencode_ts.subprocess, "Popen", lambda *_a, **_k: _FakeProc())
+    monkeypatch.setattr(opencode_ts, "_server_reachable", fake_reachable)
+    monkeypatch.setattr(opencode_ts.time, "sleep", lambda _seconds: None)
+    opencode_ts._spawn_server("127.0.0.1", 4097)
+    assert calls["n"] >= 3
