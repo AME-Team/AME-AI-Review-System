@@ -106,3 +106,43 @@ def test_webhook_endpoint_accepts_and_dedupes(tmp_path: Path) -> None:
         httpd.shutdown()
         httpd.server_close()
         thread.join(timeout=5)
+
+
+def test_rate_limiter_token_bucket() -> None:
+    limiter = service.RateLimiter(60, burst=2)
+    assert limiter.allow("1.2.3.4", now=100.0)
+    assert limiter.allow("1.2.3.4", now=100.0)
+    assert not limiter.allow("1.2.3.4", now=100.0)
+    assert limiter.allow("5.6.7.8", now=100.0)
+    # 1 token refills after 1 second at 60/min.
+    assert limiter.allow("1.2.3.4", now=101.0)
+
+
+def test_webhook_rate_limit_returns_429(tmp_path: Path) -> None:
+    config = ServerConfig(
+        state_dir=tmp_path,
+        orgs=("AME-Team",),
+        apps=(AppConfig(app_id=7, reviewer="ame-ai-reviewer", webhook_secret=SECRET),),
+        rate_limit={"requests_per_minute": 1, "burst": 1},
+    )
+    store = Store(tmp_path / "state.db")
+    httpd = service.ReviewHTTPServer(
+        ("127.0.0.1", 0),
+        config=config,
+        store=store,
+        authenticators={},
+        workspaces=WorkspaceManager(tmp_path),
+    )
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    port = int(httpd.server_address[1])
+    try:
+        status, _body = _post(port, _payload(), delivery="rl-1")
+        assert status == 202
+        status, body = _post(port, _payload(), delivery="rl-2")
+        assert status == 429
+        assert body["error"] == "rate limit exceeded"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)

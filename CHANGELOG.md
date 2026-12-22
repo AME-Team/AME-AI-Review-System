@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3
+
+### Added
+
+- Webhook エンドポイントの組み込みレート制限（クライアント IP ごとのトークンバケット、既定 60
+  req/min・burst 20、超過時は 429 + Retry-After）
+
 ## 1.0.2
 
 ### Security
