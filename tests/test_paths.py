@@ -296,3 +296,17 @@ def test_ensure_engines_ts_reuses_existing_dest(
     (dst / "node_modules").mkdir()
     assert paths.ensure_engines_ts() == dst
     assert calls == [["npm", "install"]]
+
+
+def test_project_root_tolerates_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("AME_REVIEW_PROJECT_ROOT", raising=False)
+    monkeypatch.chdir(tmp_path)
+
+    def _deny(self: Path) -> bool:
+        msg = "denied"
+        raise PermissionError(msg)
+
+    monkeypatch.setattr(Path, "is_dir", _deny)
+    assert paths.project_root() == tmp_path

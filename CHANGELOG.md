@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.4
+
+### Fixed
+
+- 権限のないディレクトリ配下で `ame-ai-reviewer status` 等を実行した際、`paths.project_root()` が
+  `PermissionError` で落ちる問題を修正
+
 ## 1.0.3
 
 ### Added

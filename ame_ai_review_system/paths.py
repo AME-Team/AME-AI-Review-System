@@ -47,6 +47,22 @@ def global_config_path() -> Path:
     return global_config_dir() / "config.json"
 
 
+def _safe_is_dir(path: Path) -> bool:
+    """Return whether path is a directory, tolerating permission errors."""
+    try:
+        return path.is_dir()
+    except OSError:
+        return False
+
+
+def _safe_exists(path: Path) -> bool:
+    """Return whether path exists, tolerating permission errors."""
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
+
 def project_root() -> Path:
     override = os.environ.get("AME_REVIEW_PROJECT_ROOT")
     if override:
@@ -54,9 +70,9 @@ def project_root() -> Path:
 
     cwd = Path.cwd()
     for candidate in (cwd, *cwd.parents):
-        if (candidate / _AME_REVIEW_DIR_NAME).is_dir():
+        if _safe_is_dir(candidate / _AME_REVIEW_DIR_NAME):
             return candidate
-        if (candidate / ".git").exists():
+        if _safe_exists(candidate / ".git"):
             return candidate
     return cwd
 
