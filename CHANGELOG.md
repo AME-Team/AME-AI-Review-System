@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1
+
+### Fixed
+
+- `migrate` がレビューシステム自身のリポジトリ（`pyproject.toml` の name が
+  `ame-ai-review-system`）を撤去対象として検出してしまう問題を修正
+
 ## 1.0.0
 
 ### Breaking changes

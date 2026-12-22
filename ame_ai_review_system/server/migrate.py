@@ -260,6 +260,14 @@ class Migrator:
                 cwd=root,
                 token=self.token,
             )
+            pyproject = clone_dir / "pyproject.toml"
+            if (
+                pyproject.is_file()
+                and 'name = "ame-ai-review-system"'
+                in pyproject.read_text(encoding="utf-8")
+            ):
+                report["status"] = "skipped-system-repo"
+                return report
             managed = detect_managed_paths(clone_dir)
             precommit_path = clone_dir / ".pre-commit-config.yaml"
             pruned: str | None = None

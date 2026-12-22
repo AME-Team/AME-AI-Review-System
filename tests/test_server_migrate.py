@@ -108,3 +108,34 @@ def test_process_repo_dry_run_with_local_origin(tmp_path: Path) -> None:
     assert report["status"] == "would-migrate"
     assert ".ame-review" in report["managed"]
     assert report["prune_precommit"] is False
+
+
+def test_process_repo_skips_the_review_system_repo_itself(tmp_path: Path) -> None:
+    origin_root = tmp_path / "origin"
+    bare = origin_root / "AME-Team" / "AME-AI-Review-System.git"
+    bare.parent.mkdir(parents=True)
+    _git(tmp_path, "init", "--bare", str(bare))
+    seed = tmp_path / "seed2"
+    seed.mkdir()
+    _git(seed, "init", "-b", "main")
+    _git(seed, "config", "user.email", "test@example.com")
+    _git(seed, "config", "user.name", "Test")
+    (seed / "pyproject.toml").write_text(
+        'name = "ame-ai-review-system"\n', encoding="utf-8"
+    )
+    (seed / "ame_ai_review_system").mkdir()
+    (seed / "ame_ai_review_system" / "review_prompt.txt").write_text(
+        "p", encoding="utf-8"
+    )
+    (seed / "ame_ai_review_system" / "config.json").write_text("{}", encoding="utf-8")
+    _git(seed, "add", ".")
+    _git(seed, "commit", "-m", "init")
+    _git(seed, "remote", "add", "origin", str(bare))
+    _git(seed, "push", "origin", "main")
+
+    migrator = migrate.Migrator("dummy", git_base_url=f"file://{origin_root}")
+    report = migrator.process_repo(
+        "AME-Team/AME-AI-Review-System", default_branch="main", dry_run=True
+    )
+    assert report["status"] == "skipped-system-repo"
+    assert report["managed"] == []
