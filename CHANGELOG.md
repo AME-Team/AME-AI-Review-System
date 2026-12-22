@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.6
+
+### Fixed
+
+- `migrate` の `.pre-commit-config.yaml` 整理で `repo: local`
+  内の静的解析フックまで削除していた問題を修正
+- markdownlint-cli2 / textlint 等の既存フックを保持し、AI レビュー関連フックのみ個別に除去する
+
 ## 1.0.5
 
 ### Fixed

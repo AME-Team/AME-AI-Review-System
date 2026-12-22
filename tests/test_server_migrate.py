@@ -139,3 +139,28 @@ def test_process_repo_skips_the_review_system_repo_itself(tmp_path: Path) -> Non
     )
     assert report["status"] == "skipped-system-repo"
     assert report["managed"] == []
+
+
+def test_prune_precommit_keeps_static_hooks_in_local_block() -> None:
+    text = """repos:
+  - repo: local
+    hooks:
+      # --- Markdown lint
+      - id: markdownlint-cli2
+        entry: ./node_modules/.bin/markdownlint-cli2 --fix
+      # --- textlint
+      - id: textlint
+        entry: ./node_modules/.bin/textlint --fix
+      # --- AI review skip guard
+      - id: ai-skip-guard
+        entry: python -m ame_ai_review_system.skip_guard
+      # --- AI Code Review
+      - id: ai-precommit-review
+        entry: ./scripts/precommit-review.sh
+"""
+    pruned = migrate.prune_precommit_config(text)
+    assert pruned is not None
+    assert "id: markdownlint-cli2" in pruned
+    assert "id: textlint" in pruned
+    assert "ai-skip-guard" not in pruned
+    assert "ai-precommit-review" not in pruned
