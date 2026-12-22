@@ -168,3 +168,5 @@ uv venv .venv --python 3.12 && uv pip install -r requirements-dev.txt
 ## ライセンス
 
 MIT License
+
+<!-- e2e smoke test -->
