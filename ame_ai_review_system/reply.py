@@ -914,6 +914,11 @@ def _cmd_run(pr_number_str: str) -> None:
 # ============================================================================
 
 
+def run_scoped_reply(pr_number: int) -> None:
+    """Run reply handling for one pull request (used by the server job runner)."""
+    _cmd_run(str(pr_number))
+
+
 def main(argv: list[str] | None = None) -> int:
     if argv is None:
         argv = sys.argv

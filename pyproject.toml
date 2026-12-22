@@ -19,13 +19,13 @@ build-backend = "hatchling.build"
 [project]
 name = "ame-ai-review-system"
 dynamic = ["version"]
-description = "Dual-gate (pre-commit + PR) AI code review system with SDK-backed LLM engines."
+description = "Server-resident AI code review system for pull requests with SDK-backed LLM engines."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "Tarmin Japan" }]
-keywords = ["code-review", "pre-commit", "llm", "claude", "opencode", "antigravity"]
+keywords = ["code-review", "pull-request", "server", "llm", "claude", "opencode", "antigravity"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -38,7 +38,7 @@ classifiers = [
     "Programming Language :: Python :: 3.13",
     "Topic :: Software Development :: Quality Assurance",
 ]
-dependencies = []
+dependencies = ["cryptography>=42", "typing-extensions>=4.12"]
 
 # LLM エンジン SDK は使用エンジンに応じて optional extras で導入できる。
 # 既定は依存ゼロ（標準ライブラリのみ）で軽量配布を維持する。
@@ -169,6 +169,9 @@ allowed-confusables = ["\uff08", "\uff09", "\uff1d"]
     "private-member-access",  # テストからプライベートメンバ (_xxx) へのアクセスを許容する
     "unused-function-argument",  # テスト用 fake/モック関数の未使用引数を許容する
     "unused-async",    # テスト用 async generator ダブルは await しない
+    "hardcoded-password-func-arg",  # テスト用のダミートークン・シークレット
+    "hardcoded-temp-file",  # テスト用のログパス
+    "suspicious-url-open-usage",  # ローカルのテストサーバへの接続
 ]
 "ame_ai_review_system/*.py" = [
     "implicit-namespace-package",  # 単体実行のためパッケージ化不要
@@ -191,11 +194,11 @@ allowed-confusables = ["\uff08", "\uff09", "\uff1d"]
 "ame_ai_review_system/reply.py" = [
     "suspicious-url-open-usage",    # URL open 検査: GitHub API (api.github.com) へのアクセスは許容
 ]
-"ame_ai_review_system/init_cmd.py" = [
-    "suspicious-url-open-usage",    # URL open 検査: GitHub Release API (api.github.com) の sha256 解決は許容
-]
-"ame_ai_review_system/config_sync.py" = [
-    "suspicious-url-open-usage",    # URL open 検査: GitHub Release 一覧 API (api.github.com) の参照は許容
+"ame_ai_review_system/server/*.py" = [
+    "undocumented-public-module",
+    "undocumented-public-function",
+    "suspicious-url-open-usage",    # GitHub API / webhook receiver
+    "relative-imports",
 ]
 
 [tool.ruff.lint.pydocstyle]

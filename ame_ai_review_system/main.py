@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import math
 import os
 import pathlib
 import re
@@ -25,21 +24,17 @@ from typing import TYPE_CHECKING, Any, cast
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-from . import audit as audit_module
 from . import (
-    config_sync,
     diff_truncate,
-    external_ci,
     github_client,
-    init_cmd,
     paths,
     pr_streak,
     review_config,
-    static_precheck,
 )
 from . import payload as payload_module
 from . import reply as reply_module
 from .engine import apply_engine_info_env, resolve_settings, resolve_timeout
+from .server import cli as server_cli
 
 # ============================================================================
 # Common utilities
@@ -54,22 +49,6 @@ HTTP_STATUS_OK = 200
 SKIP_NOTICE_MARKER = "ame-review-skip-notice"
 # Issue #129: レビュー回数上限到達通知の重複防止マーカー (PR 番号が付与される)。
 LIMIT_NOTICE_MARKER = "ame-review-limit-notice"
-# Issue #140: 外部 CI 失敗によるレビュースキップ通知の重複防止マーカー (PR 番号が付与される)。
-EXTERNAL_CI_NOTICE_MARKER = "ame-review-external-ci-notice"
-# Issue #177: ランナー環境の不足で静的解析のフックを飛ばしたことの通知マーカー。
-STATIC_ENV_NOTICE_MARKER = "ame-review-static-env-notice"
-# Issue #177: 静的解析エラーでレビューを見送ったことの通知マーカー。
-STATIC_FAIL_NOTICE_MARKER = "ame-review-static-fail-notice"
-# 通知コメントに載せる失敗出力の上限 (GitHub のコメント長上限に余裕を持たせる)。
-STATIC_FAIL_DETAIL_LIMIT = 2000
-# 通知本文へ失敗出力を埋め込む際、dedup マーカーの偽装を無効化する対象。
-_NOTICE_MARKERS = (
-    SKIP_NOTICE_MARKER,
-    LIMIT_NOTICE_MARKER,
-    EXTERNAL_CI_NOTICE_MARKER,
-    STATIC_ENV_NOTICE_MARKER,
-    STATIC_FAIL_NOTICE_MARKER,
-)
 # スキップ通知の既存判定で使うページサイズ / ページ上限。
 SKIP_NOTICE_PAGE_SIZE = 100
 SKIP_NOTICE_MAX_PAGES = 10
@@ -77,20 +56,6 @@ SKIP_NOTICE_MAX_PAGES = 10
 
 def _get_env(key: str, default: str = "") -> str:
     return os.environ.get(key, default)
-
-
-def _sanitize_notice_detail(detail: str) -> str:
-    """失敗出力を通知本文へ埋め込む前に、dedup マーカーの偽装を取り除く."""
-    for marker in _NOTICE_MARKERS:
-        # 出力内容がマーカー文字列を含むと、次回の重複判定が誤って真になる。
-        detail = detail.replace(marker, "[marker removed]")
-    return detail
-
-
-def _code_fence(text: str) -> str:
-    """Text 中のバッククォート連より長いフェンスを返す (コードブロックを閉じさせない)."""
-    longest = max((len(run) for run in re.findall(r"`+", text)), default=0)
-    return "`" * max(3, longest + 1)
 
 
 def _reviewer_author_login(api_url: str, token: str, reviewer_name: str) -> str:
@@ -124,223 +89,6 @@ def _run_git(args: list[str], cwd: pathlib.Path | None = None) -> str:
         return result.stdout.strip()
     except subprocess.CalledProcessError:
         return ""
-
-
-def _run_git_check(
-    args: list[str],
-    cwd: pathlib.Path | None = None,
-    timeout: float | None = None,
-) -> tuple[bool, str]:
-    """Git コマンドの成否と詳細 (stdout+stderr) を返す.
-
-    ``_run_git`` は失敗を空文字で握り潰すため、成否判定が必要な箇所 (checkout 等) では
-    こちらを使う (Issue #95)。
-
-    ``timeout`` を明示しない場合の既定は 30 秒 (``_run_git`` と同一)。大規模リポジトリの
-    ``git fetch`` のように 30 秒を超え得る処理は、呼び出し側で ``_git_timeout()``
-    (既定 300、``GIT_TIMEOUT_SECONDS`` で制御) を明示して使う (Gate 1 指摘対応)。
-    """
-    timeout_seconds = timeout if timeout is not None else 30.0
-    try:
-        result = subprocess.run(
-            ["git", *args],
-            cwd=cwd or PROJ_ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=timeout_seconds,
-        )
-    except (OSError, subprocess.SubprocessError) as exc:
-        return False, str(exc)
-    detail = (result.stdout + result.stderr).strip()
-    return result.returncode == 0, detail
-
-
-def _git_ref_check(
-    command: str,
-    ref: str,
-    cwd: pathlib.Path | None = None,
-    timeout: float | None = None,
-    extra_args: list[str] | None = None,
-) -> tuple[bool, str]:
-    """検証済み refname をリスト引数で git へ渡す薄いヘルパー (Gate 1 指摘対応).
-
-    ``_is_valid_ref_name`` の結果は必ず subprocess のリスト引数 (シェル境界を通らない)
-    として渡すというセキュリティ契約を、本ヘルパーへ集約して機械的に守る。検証済みの
-    ``ref`` から ``[command, *extra_args, ref]`` を内部生成するため、呼び出し側が
-    args と検証対象 ref を二重管理して乖離する余地がない。将来呼び出し側が
-    ``shell=True`` や文字列補間を誤用しても、このヘルパー経由なら検証済み ref のみが
-    渡る。
-    """
-    if not _is_valid_ref_name(ref):
-        return False, f"invalid refname: {ref!r}"
-    args = [command, *(extra_args or []), ref]
-    return _run_git_check(args, cwd=cwd, timeout=timeout)
-
-
-def _git_timeout() -> float:
-    """``git fetch`` など大規模処理向けのタイムアウトを返す (既定 300).
-
-    ``_run_git_check`` の既定 (30 秒) を超え得る fetch にのみ使用し、checkout 等の
-    軽量操作は既定のままとする (Gate 1 指摘対応)。
-
-    ``inf`` / ``nan`` (``GIT_TIMEOUT_SECONDS=inf`` 等) は subprocess のタイムアウトに
-    渡すとプラットフォーム依存で OverflowError を誘発し得るため、``math.isfinite`` で
-    既定へフォールバックする (Gate 1 指摘対応)。
-    """
-    raw = os.environ.get("GIT_TIMEOUT_SECONDS", "300")
-    try:
-        value = float(raw)
-    except ValueError:
-        return 300.0
-    if not math.isfinite(value):
-        return 300.0
-    return value if value > 0 else 300.0
-
-
-def _is_valid_ref_name(name: str) -> bool:
-    r"""Git の refname として安全なブランチ名かを判定する (Issue #95).
-
-    ``git check-ref-format`` の規約に倣う (先頭ドット禁止・``..``/``@{``/空白/``~``/
-    ``^``/``:``/``?``/``*``/``[``/``\`` 禁止・``/`` 始まりと ``//`` 禁止・``@`` 単体
-    禁止)。subprocess はリスト引数で起動されるためシェルメタ文字の展開は無く、
-    git が許可する文字 (``(`` / ``)`` / ``%`` / ``,`` / ``{`` / ``}`` / ``;`` /
-    ``$`` 等) を含むブランチ名 (例: ``fix(issue)``) を拒否しない (Gate 2 指摘対応)。
-
-    **セキュリティ契約**: 本関数の結果は必ず ``subprocess.run`` のリスト引数
-    (シェル境界を通らない) として渡すこと。``shell=True`` やシェル文字列補間、
-    他プロセスの入力に流す改修を入れた場合は、この検証ではインジェクションを防げない
-    ため、呼び出し側でその経路を作らないこと (Gate 1 指摘対応)。
-    """
-    if not name or name == "@":
-        return False
-    # 先頭ハイフンは git がオプションとして解釈するため拒否 (オプション注入対策)。
-    if name.startswith(("-", ".", "/")):
-        return False
-    if name.endswith(("/", ".", ".lock")):
-        return False
-    if ".." in name or "//" in name or "\\" in name:
-        return False
-    if "@{" in name:
-        return False
-    # コンポーネント単位の規約: 先頭ドット (feature/.bar) と .lock 終端の
-    # コンポーネント (feature/foo.lock) は git check-ref-format で不正 (Gate 1 指摘対応)。
-    # 全体の先頭ドットは name.startswith(("-", ".", "/")) で既に拒否済み。
-    if "/." in name:
-        return False
-    if any(part.endswith(".lock") for part in name.split("/")):
-        return False
-    # git が refname で禁止する文字と、制御文字・空白のみを拒否する。
-    return not any(ch in name for ch in " ~\t^:?*[\\") and not any(
-        ch < "\x20" or ch == "\x7f" for ch in name
-    )
-
-
-# ============================================================================
-# checkout command (replaces checkout_pr.sh)
-# ============================================================================
-
-
-def cmd_checkout(args: argparse.Namespace) -> int:
-    api_url, repo = github_client.resolve_env()
-    pr_number = args.pr_number
-    try:
-        token = args.token or github_client.get_token(
-            str(
-                pathlib.Path.home()
-                / ".config"
-                / "ame-ai-review-system"
-                / "github.token"
-            ),
-        )
-    except RuntimeError:
-        token = ""
-
-    if not token:
-        print("[checkout] ERROR: Token required", file=sys.stderr)
-        return 1
-
-    # Fetch PR info
-    pr_url = f"{api_url}/repos/{repo}/pulls/{pr_number}"
-    try:
-        pr_data = github_client.http_request("GET", pr_url, token)
-    except RuntimeError as e:
-        print(f"[checkout] ERROR: Failed to fetch PR info: {e}", file=sys.stderr)
-        return 1
-
-    if not isinstance(pr_data, dict):
-        print(
-            f"[checkout] ERROR: Unexpected PR data type: {type(pr_data)}",
-            file=sys.stderr,
-        )
-        return 1
-
-    pr_dict = cast("dict[str, Any]", pr_data)
-    base_ref = cast("str", pr_dict.get("base", {}).get("ref", ""))
-    if not _is_valid_ref_name(base_ref):
-        print(f"[checkout] ERROR: Invalid BASE_REF: {base_ref!r}", file=sys.stderr)
-        return 1
-
-    title = cast("str", pr_dict.get("title", ""))
-    body = cast("str", pr_dict.get("body", ""))
-    head_branch = cast("str", pr_dict.get("head", {}).get("ref", ""))
-
-    if not head_branch or head_branch == "HEAD":
-        print(
-            f"[checkout] ERROR: Could not determine head branch for PR #{pr_number}",
-            file=sys.stderr,
-        )
-        return 1
-
-    if not _is_valid_ref_name(head_branch):
-        print(
-            f"[checkout] ERROR: Invalid head branch: {head_branch!r}", file=sys.stderr
-        )
-        return 1
-
-    # Write metadata to GITHUB_ENV if available
-    github_env = os.environ.get("GITHUB_ENV")
-    if github_env:
-        delim = "ame_review_meta"
-        with pathlib.Path(github_env).open("a", encoding="utf-8") as f:
-            f.writelines(
-                f"{key}<<{delim}\n{value}\n{delim}\n"
-                for key, value in (
-                    ("BASE_REF", base_ref),
-                    ("PR_TITLE", title),
-                    ("PR_BODY", body),
-                )
-            )
-
-    # Fetch and checkout
-    # _git_ref_check が refname 検証とリスト引数起動 (シェル境界を通らない) を一体で
-    # 保証する。fetch は大規模リポジトリで 30 秒を超え得るため、長めのタイムアウトを
-    # 明示する (GIT_TIMEOUT_SECONDS で制御、既定 300)。checkout は既定 (30 秒)。
-    ok, detail = _git_ref_check(
-        "fetch",
-        head_branch,
-        extra_args=["origin"],
-        timeout=_git_timeout(),
-    )
-    if not ok:
-        print(
-            f"[checkout] ERROR: git fetch origin {head_branch!r} failed: {detail}",
-            file=sys.stderr,
-        )
-        return 1
-    # checkout も _git_ref_check 経由で検証済み refname をリスト引数で渡す。
-    ok, detail = _git_ref_check("checkout", head_branch)
-    if not ok:
-        print(
-            f"[checkout] ERROR: git checkout {head_branch!r} failed: {detail}",
-            file=sys.stderr,
-        )
-        return 1
-
-    print(
-        f"[checkout] Checked out PR #{pr_number} branch '{head_branch}' (base: {base_ref})",
-    )
-    return 0
 
 
 # ============================================================================
@@ -612,101 +360,6 @@ def _post_limit_notice(
     )
 
 
-def _post_external_ci_notice(
-    api_url: str,
-    repo: str,
-    pr_number: int,
-    token: str,
-    failing: list[str],
-) -> None:
-    """外部 CI 失敗によるレビュースキップを PR へ一度だけ通知する (Issue #140)."""
-    _post_pr_notice(
-        api_url,
-        repo,
-        pr_number,
-        token,
-        EXTERNAL_CI_NOTICE_MARKER,
-        "**外部 CI 失敗のため AI レビューを見送りました**\n\n"
-        "このコミットの必須 CI チェックが失敗中のため、AI レビューをスキップしました "
-        "(Issue #140)。\n\n"
-        "失敗中のチェック:\n"
-        + "".join(f"- `{name}`\n" for name in failing)
-        + "\nCI を修正してから `/request-review` を再実行してください。\n"
-        "(`config.json` の `pr_review_require_external_ci` を `false` にすると"
-        "このゲートを無効化できます)。",
-    )
-
-
-def _post_static_env_notice(
-    api_url: str,
-    repo: str,
-    pr_number: int,
-    token: str,
-    missing_tools: list[str],
-) -> None:
-    """ランナー環境の不足で静的解析の一部を飛ばしたことを PR へ通知する (Issue #177)."""
-    if "pre-commit" in missing_tools:
-        # pre-commit 自体が無いと全フックが未実行になるため、「残りの静的解析」は存在しない。
-        # 将来ほかのツール名が併記されても、この文言を優先する。
-        body = (
-            "**静的解析を実行できませんでした（ランナー環境の不足）**\n\n"
-            "`pre-commit` がランナーに無いため、静的解析を実行できませんでした "
-            "(Issue #177)。AI レビューは続行します。\n\n"
-            "`pre-commit` を導入すると静的解析も実行されます。"
-        )
-    else:
-        body = (
-            "**静的解析の一部をランナー環境の不足でスキップしました**\n\n"
-            "以下のツールがランナーに無いため、該当フックを飛ばして残りの静的解析と "
-            "AI レビューを続行しました (Issue #177)。\n\n"
-            + "".join(f"- `{name}`\n" for name in missing_tools)
-            + "\nこれらのフックは検査されていません。`language: system` のフックは "
-            "実行環境にツールがあることを前提とするため、ランナーへ導入すると検査されます。"
-        )
-    _post_pr_notice(
-        api_url,
-        repo,
-        pr_number,
-        token,
-        STATIC_ENV_NOTICE_MARKER,
-        body,
-    )
-
-
-def _post_static_fail_notice(
-    api_url: str,
-    repo: str,
-    pr_number: int,
-    token: str,
-    detail: str,
-    *,
-    skipped_tools: tuple[str, ...] = (),
-) -> None:
-    """静的解析エラーでレビューを見送ったことを PR へ通知する (Issue #177)."""
-    # 出力全文はログ側にあり、コメントには先頭だけを載せて長さを抑える。
-    sanitized = _sanitize_notice_detail(detail[:STATIC_FAIL_DETAIL_LIMIT])
-    if len(detail) > STATIC_FAIL_DETAIL_LIMIT:
-        sanitized += "\n... (以降省略。全文は Actions のログを参照)"
-    skipped_note = ""
-    if skipped_tools:
-        skipped_note = "\n\n未実行のツール (ランナーに無い): " + ", ".join(
-            f"`{name}`" for name in skipped_tools
-        )
-    # 出力中のバッククォート連より長いフェンスを使い、コードブロックが途中で閉じないようにする。
-    fence = _code_fence(sanitized)
-    _post_pr_notice(
-        api_url,
-        repo,
-        pr_number,
-        token,
-        STATIC_FAIL_NOTICE_MARKER,
-        "**静的解析エラーのため AI レビューを見送りました**\n\n"
-        "Circuit Breaker が pre-commit の失敗を検出したため、AI レビューを"
-        "スキップしました (Issue #177)。エラーを解消してから `/request-review` を"
-        "再実行してください。" + skipped_note + f"\n\n{fence}\n{sanitized}\n{fence}",
-    )
-
-
 def _run_engine_text(
     prompt: str,
     settings: dict[str, Any],
@@ -881,95 +534,6 @@ def cmd_review(args: argparse.Namespace) -> int:
     if not commit_log:
         commit_log = _run_git(["log", "HEAD~20..HEAD", "--oneline"])
 
-    # Circuit breaker: static analysis pre-check
-    if review_config.load_config().get("pr_review_require_static_checks", True):
-        print("[review] Running static analysis pre-check (ruff/mypy/semgrep)...")
-        try:
-            precheck = static_precheck.run_precheck(
-                [f for f in changed_files.splitlines() if f.strip()],
-                str(PROJ_ROOT),
-            )
-        except (subprocess.SubprocessError, OSError) as e:
-            print(f"[review] Static precheck error: {e}", file=sys.stderr)
-            return 1
-        if not precheck.ok:
-            # 失敗理由を捨てると、ツール不在による全スキップ (無言の劣化) に気付けない。
-            if precheck.detail:
-                print(f"[review] Static analysis output:\n{precheck.detail}")
-            print("[review] Static analysis failed. Skipping AI review.")
-            # Issue #177: ログだけだと PR 画面から「レビュー済み」と区別が付かないため、
-            # 見送りの理由を PR にも残す。
-            _post_static_fail_notice(
-                api_url,
-                repo,
-                pr_number,
-                token,
-                precheck.detail,
-                skipped_tools=precheck.missing_tools,
-            )
-            print(
-                "[review] 静的解析エラーを解消してから /request-review を再実行してください。",
-            )
-            return 0
-        if precheck.missing_tools:
-            # Issue #177: `language: system` のフックが要求するツールがランナーに無いだけの
-            # 状態を「指摘」として扱うと、AI レビューごと恒久的に走らなくなる。理由を PR に
-            # 残したうえで、残りのフック結果とレビューを続行する。
-            if precheck.detail:
-                print(f"[review] Static analysis output:\n{precheck.detail}")
-            print(
-                "[review] Static analysis skipped missing tools: "
-                + ", ".join(precheck.missing_tools)
-                + "; continuing to AI review.",
-            )
-            _post_static_env_notice(
-                api_url,
-                repo,
-                pr_number,
-                token,
-                list(precheck.missing_tools),
-            )
-        else:
-            print("[review] Static analysis passed. Proceeding to AI review.")
-
-    # Issue #140: 外部 CI (リポジトリ自身の push/PR トリガー CI) の合否ゲート。
-    # static 解析とは独立に、同一コミットの check runs に失敗があればレビューをスキップする。
-    if review_config.pr_review_require_external_ci(config):
-        print("[review] Checking external CI status on HEAD SHA...")
-        # check runs の読み取りは CI 権限で足りるため、App トークンに checks:read を要求せず
-        # workflow の GITHUB_TOKEN (checks:read) を優先する。未設定の経路 (ローカル実行や
-        # 別ワークフロー) は App トークンへ退避するが checks:read を持たず 403 でゲートが
-        # 縮退し得るため、警告で可視化する。
-        checks_token = os.environ.get("AME_REVIEW_CHECKS_TOKEN")
-        if not checks_token:
-            print(
-                "[review] WARNING: AME_REVIEW_CHECKS_TOKEN is not set; falling back "
-                "to the reviewer token. The external CI gate may stay disabled "
-                "(checks:read missing). Set it to a checks:read-capable token.",
-                file=sys.stderr,
-            )
-            checks_token = token
-        check_runs: list[dict[str, Any]] = []
-        try:
-            check_runs = github_client.list_commit_check_runs(
-                api_url, repo, head_sha, checks_token
-            )
-        except RuntimeError as e:
-            # API 一時障害や権限不足 (403) ではゲートを開けて続行する (fail-open)。
-            print(
-                f"[review] External CI check skipped (API error): {e}",
-                file=sys.stderr,
-            )
-        failing = external_ci.failing_external_checks(check_runs, reviewer_name)
-        if failing:
-            print(
-                "[review] External CI failing on HEAD SHA; skipping AI review: "
-                + ", ".join(failing),
-            )
-            _post_external_ci_notice(api_url, repo, pr_number, token, failing)
-            return 0
-        print("[review] External CI passing; proceeding to AI review.")
-
     # Build prompt
     prompt = _build_review_prompt(
         pr_number=pr_number,
@@ -1085,222 +649,76 @@ def cmd_review(args: argparse.Namespace) -> int:
 
 
 # ============================================================================
-# setup command (replaces setup.sh)
-# ============================================================================
-
-
-def cmd_setup(_args: argparse.Namespace) -> int:
-    """Install dependencies and configure pre-commit hooks."""
-    import shutil
-
-    if shutil.which("uv") is None:
-        print(
-            "[setup] ERROR: uv not found on PATH. Install it first: "
-            "https://docs.astral.sh/uv/",
-            file=sys.stderr,
-        )
-        return 1
-    if os.environ.get("VIRTUAL_ENV") is None:
-        print(
-            "[setup] ERROR: no active venv. Create and activate one first: "
-            "uv venv .venv --python 3.12 && source .venv/bin/activate",
-            file=sys.stderr,
-        )
-        return 1
-
-    # pre-commit の language: system フックは ruff / mypy 等を直接呼ぶため、
-    # ツールを isolated な ~/.local/bin へ入れると PATH 依存で実行に失敗する。
-    # requirements-dev.txt（正本）をアクティブな venv へ入れて .venv/bin 経由で
-    # 呼べるようにする。
-    print("[setup] Installing Python dev tools into the active venv...")
-    try:
-        subprocess.run(
-            ["uv", "pip", "install", "-r", str(PROJ_ROOT / "requirements-dev.txt")],
-            check=True,
-            cwd=PROJ_ROOT,
-        )
-    except subprocess.CalledProcessError as exc:
-        print(f"[setup] ERROR: uv pip install failed: {exc}", file=sys.stderr)
-        return 1
-
-    print("[setup] Installing Node.js dev tools...")
-    subprocess.run(["npm", "ci"], check=False, cwd=PROJ_ROOT)
-
-    print("[setup] Installing pre-commit hooks...")
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "pre_commit",
-            "install",
-            "--install-hooks",
-            "-t",
-            "pre-commit",
-            "-t",
-            "commit-msg",
-            "-t",
-            "pre-push",
-        ],
-        check=False,
-        cwd=PROJ_ROOT,
-    )
-
-    print("[setup] Done. Run: pre-commit run --all-files")
-    return 0
-
-
-# ============================================================================
 # Main entrypoint
 # ============================================================================
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="AME AI Review System CLI",
+        description="AME AI Review System CLI (server-resident v1)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    # checkout
-    p_checkout = subparsers.add_parser("checkout", help="Checkout PR branch")
-    p_checkout.add_argument("pr_number", type=int)
-    p_checkout.add_argument("--token", help="GitHub token (or use token file/env)")
+    p_serve = subparsers.add_parser("serve", help="Run the resident review server")
+    p_serve.add_argument("--config", default=None, help="Path to server.json")
 
-    # review
-    p_review = subparsers.add_parser("review", help="Run AI review on PR")
-    p_review.add_argument("pr_number", type=int)
-    p_review.add_argument(
-        "--base-ref",
-        default=os.environ.get("BASE_REF", "main"),
+    p_doctor = subparsers.add_parser(
+        "doctor", help="Validate server configuration and secrets"
     )
-    p_review.add_argument("--pr-title", default="")
-    p_review.add_argument("--pr-body", default="")
-    p_review.add_argument(
-        "--prompt-file",
-        type=pathlib.Path,
-        help="Reviewer prompt file",
+    p_doctor.add_argument("--config", default=None, help="Path to server.json")
+    p_doctor.add_argument(
+        "--online",
+        action="store_true",
+        help="Also verify GitHub App credentials against the API",
     )
-    p_review.add_argument("--token", help="Reviewer token (or use token file/env)")
 
-    # setup
-    subparsers.add_parser("setup", help="Install dependencies and configure hooks")
+    p_status = subparsers.add_parser(
+        "status", help="Show queue statistics and recent jobs"
+    )
+    p_status.add_argument("--config", default=None, help="Path to server.json")
+    p_status.add_argument("--limit", type=int, default=20, help="Number of recent jobs")
+
+    p_migrate = subparsers.add_parser(
+        "migrate",
+        help="Remove v0.x review-system resources from repositories",
+    )
+    p_migrate.add_argument("--org", default="", help="Organization to scan")
+    p_migrate.add_argument(
+        "--repo",
+        action="append",
+        metavar="OWNER/NAME",
+        help="Repository to scan (repeatable)",
+    )
+    p_migrate.add_argument(
+        "--default-branch", default="main", help="Default branch for --repo"
+    )
+    p_migrate.add_argument(
+        "--dry-run", action="store_true", help="Only report managed resources"
+    )
+    p_migrate.add_argument(
+        "--token", default="", help="GitHub token (or GITHUB_PAT_TOKEN)"
+    )
+    p_migrate.add_argument("--api-url", default="", help="GitHub API URL")
 
     p_check_threads = subparsers.add_parser(
         "check-threads",
         help="Fail when a review thread has no reviewer verdict (LGTM)",
     )
     p_check_threads.add_argument(
-        "--pr",
-        required=True,
-        type=int,
-        help="Pull request number",
-    )
-
-    # sync (Issue #147): Gate 1 の wheel 参照を hub の最新リリースへ同期する。
-    p_sync = subparsers.add_parser(
-        "sync",
-        help="Sync the Gate 1 wheel reference to the latest hub release (Issue #147)",
-    )
-    p_sync.add_argument(
-        "--check",
-        action="store_true",
-        help="差分の検出のみ行い、設定を書き換えない (差分があれば exit 1)",
-    )
-
-    # audit (Issue #164): 導入先の Gate 1 / Gate 2 参照を GitHub API 越しに検査する。
-    p_audit = subparsers.add_parser(
-        "audit",
-        help="Check downstream repos for reference drift (Issue #164)",
-    )
-    p_audit.add_argument(
-        "--repo",
-        action="append",
-        metavar="OWNER/NAME",
-        help="監査対象のリポジトリ (複数指定可・カンマ区切り可)。"
-        "省略時は環境変数 AME_AUDIT_REPOS を使う",
-    )
-    p_audit.add_argument(
-        "--json",
-        action="store_true",
-        help="結果を JSON で出力する",
-    )
-
-    # init
-    p_init = subparsers.add_parser(
-        "init",
-        help="Bootstrap AME AI Review System in current repository",
-    )
-    p_init.add_argument(
-        "--preset",
-        choices=["full", "minimal", "python", "text", "ts", "auto"],
-        default="auto",
-        help="pre-commit static analysis preset (default: auto = package.jsonが"
-        "あれば ts、なければ full; Issue #69)",
-    )
-    p_init.add_argument(
-        "--python",
-        default=None,
-        help="Gate 1 フックを language: system で生成するときに埋め込む "
-        "Python インタープリタパス (オフライン向け。default: AME_INIT_PYTHON "
-        "env or sys.executable; Issue #66/#79)",
-    )
-    p_init.add_argument(
-        "--engine",
-        default=None,
-        choices=init_cmd.ENGINE_CHOICES,
-        help="Gate 1 の既定 LLM エンジン。claude/antigravity は additional_dependencies "
-        "へ Python SDK を追加して pre-commit の隔離 venv で利用可能にする (Issue #114)。"
-        "未指定時は AME_INIT_ENGINE → auto (自動検出)",
-    )
-    p_init.add_argument(
-        "--version",
-        default=None,
-        help="Gate 1 フックが参照する wheel のバージョン "
-        "(default: インストール済みパッケージの __version__; Issue #79/#84)",
-    )
-    p_init.add_argument(
-        "--ref",
-        default=init_cmd.DEFAULT_REF,
-        help="reusable workflow と Gate 2 checkout が参照する GitHub ref "
-        f"(default: 移動メジャータグ {init_cmd.DEFAULT_REF} = hub のリリースに自動追随)。"
-        "特定バージョンへ固定する場合のみ vX.Y.Z を指定する",
-    )
-    p_init.add_argument(
-        "--no-workflow",
-        action="store_true",
-        help="Skip generating CI wrapper workflows",
-    )
-    p_init.add_argument(
-        "--no-base-hooks",
-        action="store_true",
-        help="既存ファイル (Markdown / YAML / JSON 等) を走査して追加する共通衛生フック "
-        "(check-yaml / markdownlint / end-of-file-fixer 等) を生成しない (Issue #142)",
-    )
-    p_init.add_argument(
-        "--with-engines",
-        action="store_true",
-        help="Install TS engine sidecar (.ame-review/engines-ts)",
-    )
-    p_init.add_argument(
-        "--force",
-        action="store_true",
-        help="Overwrite existing files",
+        "--pr", required=True, type=int, help="Pull request number"
     )
 
     args = parser.parse_args(argv)
 
-    if args.command == "checkout":
-        return cmd_checkout(args)
-    if args.command == "review":
-        return cmd_review(args)
-    if args.command == "setup":
-        return cmd_setup(args)
-    if args.command == "sync":
-        return config_sync.cmd_sync(args)
-    if args.command == "audit":
-        return audit_module.cmd_audit(args)
-    if args.command == "init":
-        return init_cmd.cmd_init(args)
+    if args.command == "serve":
+        return server_cli.cmd_serve(args)
+    if args.command == "doctor":
+        return server_cli.cmd_doctor(args)
+    if args.command == "status":
+        return server_cli.cmd_status(args)
+    if args.command == "migrate":
+        return server_cli.cmd_migrate(args)
     if args.command == "check-threads":
         return reply_module.cmd_check_threads(str(args.pr))
     parser.print_help()

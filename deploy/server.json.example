@@ -1,0 +1,43 @@
+{
+  "listen": "127.0.0.1:8790",
+  "state_dir": "/var/lib/ame-ai-review",
+  "orgs": ["AME-Team"],
+  "apps": [
+    {
+      "app_id": 123456,
+      "reviewer": "ame-ai-reviewer",
+      "private_key_file": "/etc/ame-ai-review/ame-ai-reviewer.pem",
+      "webhook_secret_file": "/etc/ame-ai-review/webhook.secret",
+      "prompt_file": "/etc/ame-ai-review/prompts/ame-ai-reviewer.txt"
+    }
+  ],
+  "workers": {
+    "max_jobs": 2,
+    "job_timeout_sec": 1800,
+    "poll_interval_sec": 1.0,
+    "max_attempts": 2
+  },
+  "review": {
+    "engine": "claude",
+    "model": null,
+    "review_model": null,
+    "reply_model": "haiku",
+    "thinking": "low",
+    "review_thinking": "low",
+    "reply_thinking": "low",
+    "review_budget_usd": 2.0,
+    "reply_budget_usd": 0.2,
+    "pr_max_reviews": 3,
+    "max_diff_lines": 4000,
+    "auto_review": {
+      "on_open": true,
+      "skip_draft": true
+    }
+  },
+  "repos": {
+    "AME-Team/example-repo": {
+      "engine": "opencode",
+      "pr_max_reviews": 5
+    }
+  }
+}
