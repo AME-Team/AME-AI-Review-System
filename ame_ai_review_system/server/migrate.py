@@ -68,10 +68,43 @@ def detect_managed_paths(repo_root: Path) -> list[str]:
     return managed
 
 
+def _split_hook_units(block: list[str]) -> tuple[list[str], list[list[str]]]:
+    """Split a local repo block into header lines and per-hook line groups."""
+    header: list[str] = []
+    units: list[list[str]] = []
+    pending_comments: list[str] = []
+    current: list[str] | None = None
+    hook_re = re.compile(r"^\s+-\s+id:")
+    for line in block:
+        if hook_re.match(line):
+            if current is not None:
+                units.append(current)
+            current = [*pending_comments, line]
+            pending_comments = []
+        elif current is not None:
+            current.append(line)
+        elif line.lstrip().startswith("#"):
+            pending_comments.append(line)
+        else:
+            header.extend(pending_comments)
+            pending_comments = []
+            header.append(line)
+    if pending_comments:
+        if current is not None:
+            current.extend(pending_comments)
+        else:
+            header.extend(pending_comments)
+    if current is not None:
+        units.append(current)
+    return header, units
+
+
 def prune_precommit_config(text: str) -> str | None:
     """Remove review-system hook entries from .pre-commit-config.yaml.
 
-    Returns the pruned file content, or None when no hooks remain.
+    Only hooks that reference the review system are removed; unrelated hooks
+    in the same ``repo: local`` block (for example markdownlint or textlint)
+    are preserved. Returns the pruned content, or None when no hooks remain.
     """
     lines = text.splitlines(keepends=True)
     try:
@@ -110,9 +143,21 @@ def prune_precommit_config(text: str) -> str | None:
     kept: list[list[str]] = []
     for block in blocks:
         joined = "".join(block)
-        if any(marker in joined for marker in PRECOMMIT_MARKERS):
+        if "repo: local" not in joined:
+            if any(marker in joined for marker in PRECOMMIT_MARKERS):
+                continue
+            kept.append(block)
             continue
-        kept.append(block)
+        header, units = _split_hook_units(block)
+        kept_units = [
+            unit
+            for unit in units
+            if not any(marker in "".join(unit) for marker in PRECOMMIT_MARKERS)
+        ]
+        if not kept_units:
+            continue
+        kept.append(header)
+        kept.extend(kept_units)
     if not kept:
         return None
     new_lines = [*lines[:start], *prefix]
