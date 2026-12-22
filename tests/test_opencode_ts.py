@@ -1,6 +1,9 @@
 # pyright: basic
 from __future__ import annotations
 
+import subprocess
+import time
+
 import pytest
 from ame_ai_review_system.engines import opencode_ts, ts_runner
 
@@ -81,7 +84,8 @@ def test_spawn_server_keeps_waiting_when_spawned_process_exits(
         return calls["n"] >= 3
 
     class _FakeProc:
-        def poll(self) -> int:
+        @staticmethod
+        def poll() -> int:
             return 0
 
         def terminate(self) -> None:
@@ -90,6 +94,6 @@ def test_spawn_server_keeps_waiting_when_spawned_process_exits(
     monkeypatch.setattr(opencode_ts, "_find_opencode_bin", lambda: "/bin/true")
     monkeypatch.setattr(opencode_ts.subprocess, "Popen", lambda *_a, **_k: _FakeProc())
     monkeypatch.setattr(opencode_ts, "_server_reachable", fake_reachable)
-    monkeypatch.setattr(opencode_ts.time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
     opencode_ts._spawn_server("127.0.0.1", 4097)
     assert calls["n"] >= 3
