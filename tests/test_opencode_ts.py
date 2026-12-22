@@ -92,7 +92,7 @@ def test_spawn_server_keeps_waiting_when_spawned_process_exits(
             pass
 
     monkeypatch.setattr(opencode_ts, "_find_opencode_bin", lambda: "/bin/true")
-    monkeypatch.setattr(opencode_ts.subprocess, "Popen", lambda *_a, **_k: _FakeProc())
+    monkeypatch.setattr(subprocess, "Popen", lambda *_a, **_k: _FakeProc())
     monkeypatch.setattr(opencode_ts, "_server_reachable", fake_reachable)
     monkeypatch.setattr(time, "sleep", lambda _seconds: None)
     opencode_ts._spawn_server("127.0.0.1", 4097)
