@@ -8,6 +8,7 @@ import os
 import signal
 import sqlite3
 import threading
+import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, cast
@@ -26,6 +27,34 @@ LEASE_GRACE_SECONDS = 600.0
 SHUTDOWN_GRACE_SECONDS = 10.0
 
 logger = logging.getLogger("ame_ai_review_system.server")
+
+
+class RateLimiter:
+    """In-memory per-client token bucket for the webhook endpoint."""
+
+    def __init__(
+        self, requests_per_minute: int, burst: int, max_clients: int = 10000
+    ) -> None:
+        """Configure refill rate (requests/minute) and burst capacity."""
+        self.rate = max(requests_per_minute, 1) / 60.0
+        self.capacity = max(burst, 1)
+        self.max_clients = max_clients
+        self._lock = threading.Lock()
+        self._buckets: dict[str, tuple[float, float]] = {}
+
+    def allow(self, key: str, *, now: float | None = None) -> bool:
+        """Consume one token for key; return False when the limit is exceeded."""
+        timestamp = time.monotonic() if now is None else now
+        with self._lock:
+            if len(self._buckets) > self.max_clients:
+                self._buckets.clear()
+            tokens, last = self._buckets.get(key, (float(self.capacity), timestamp))
+            tokens = min(float(self.capacity), tokens + (timestamp - last) * self.rate)
+            if tokens < 1.0:
+                self._buckets[key] = (tokens, timestamp)
+                return False
+            self._buckets[key] = (tokens - 1.0, timestamp)
+            return True
 
 
 class ReviewHTTPServer(ThreadingHTTPServer):
@@ -48,6 +77,11 @@ class ReviewHTTPServer(ThreadingHTTPServer):
         self.store = store
         self.authenticators = authenticators
         self.workspaces = workspaces
+        self.rate_limiter = (
+            RateLimiter(config.rate_limit_rpm(), config.rate_limit_burst())
+            if config.rate_limit_enabled()
+            else None
+        )
         super().__init__(server_address, WebhookHandler)
 
 
@@ -62,11 +96,19 @@ class WebhookHandler(BaseHTTPRequestHandler):
         """Route HTTP access logs through the module logger."""
         logger.info("%s - %s", self.address_string(), format % args)
 
-    def _send_json(self, status: int, body: dict[str, Any]) -> None:
+    def _send_json(
+        self,
+        status: int,
+        body: dict[str, Any],
+        *,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
+        for name, value in (extra_headers or {}).items():
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -91,6 +133,17 @@ class WebhookHandler(BaseHTTPRequestHandler):
         if path != "/webhooks/github":
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
             return
+        limiter = self._srv().rate_limiter
+        if limiter is not None:
+            client_ip = self.headers.get("CF-Connecting-IP") or self.client_address[0]
+            if not limiter.allow(client_ip):
+                logger.warning("rate limit exceeded for %s", client_ip)
+                self._send_json(
+                    HTTPStatus.TOO_MANY_REQUESTS,
+                    {"error": "rate limit exceeded"},
+                    extra_headers={"Retry-After": "60"},
+                )
+                return
         try:
             self._handle_webhook()
         except (ConfigError, AuthError, ValueError, TypeError) as exc:

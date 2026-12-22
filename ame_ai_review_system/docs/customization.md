@@ -16,6 +16,14 @@
 | `review_include_package_dir`                      | `false`          | `ame_ai_review_system/` をレビュー対象に含めるか |
 | `show_engine_info_gate2`                          | `true`           | エンジン情報バナーを表示するか                   |
 
+レート制限の設定:
+
+| キー                             | 既定   | 説明                             |
+| -------------------------------- | ------ | -------------------------------- |
+| `rate_limit.enabled`             | `true` | 組み込みレート制限を有効にする   |
+| `rate_limit.requests_per_minute` | `60`   | クライアント IP ごとの毎分許容数 |
+| `rate_limit.burst`               | `20`   | バースト許容量                   |
+
 サーバ専用キーは次のとおりです。
 
 | キー                             | 既定    | 説明                                   |

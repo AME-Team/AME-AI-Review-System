@@ -114,6 +114,7 @@ class ServerConfig:
     review: dict[str, Any] = field(default_factory=_empty_dict)
     repos: dict[str, dict[str, Any]] = field(default_factory=_empty_dict)
     prompts_dir: Path | None = None
+    rate_limit: dict[str, Any] = field(default_factory=_empty_dict)
     api_url: str = DEFAULT_API_URL
     git_base_url: str = DEFAULT_GIT_BASE_URL
     config_path: Path | None = None
@@ -160,6 +161,18 @@ class ServerConfig:
         if isinstance(auto, dict):
             return bool(cast("dict[str, Any]", auto).get("skip_draft", True))
         return True
+
+    def rate_limit_enabled(self) -> bool:
+        """Whether the built-in webhook rate limiter is active."""
+        return bool(self.rate_limit.get("enabled", True))
+
+    def rate_limit_rpm(self) -> int:
+        """Return allowed webhook requests per minute per client IP."""
+        return int(self.rate_limit.get("requests_per_minute", 60))
+
+    def rate_limit_burst(self) -> int:
+        """Return the burst capacity of the per-client token bucket."""
+        return int(self.rate_limit.get("burst", 20))
 
     def allow_fork_prs(self) -> bool:
         """Whether fork pull requests are reviewed (default: no)."""
@@ -321,6 +334,7 @@ def load_server_config(path: str | Path | None = None) -> ServerConfig:
         raise ConfigError(msg)
 
     review = _require_mapping(root.get("review", {}), "review")
+    rate_limit = _require_mapping(root.get("rate_limit", {}), "rate_limit")
     repos_raw = root.get("repos", {})
     repos_data = _require_mapping(repos_raw, "repos")
     repos: dict[str, dict[str, Any]] = {}
@@ -335,6 +349,7 @@ def load_server_config(path: str | Path | None = None) -> ServerConfig:
         apps=apps,
         workers=workers,
         review=dict(review),
+        rate_limit=dict(rate_limit),
         repos=repos,
         prompts_dir=_resolve_path(root.get("prompts_dir"), base_dir),
         api_url=str(root.get("api_url", DEFAULT_API_URL)).rstrip("/"),

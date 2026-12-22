@@ -62,5 +62,6 @@ Webhook」の単一ゲート構成です。対象リポジトリ側に導入資�
 - フォーク PR は既定でスキップする（`auto_review.allow_fork_prs: true` で許可）
 - エンジン子プロセスには GitHub トークンを渡さない
 - `/healthz` はキュー件数のみを返す（リポジトリ名・PR 番号は非表示）
+- Webhook はクライアント IP ごとにレート制限する（既定 60 req/min、burst 20、超過時は 429）
 - デーモンは `127.0.0.1` で待ち受け、公開は Cloudflare Tunnel に限定する
 - 秘密情報はログに出力しない

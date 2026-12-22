@@ -72,6 +72,21 @@ def test_repo_can_be_disabled(tmp_path: Path) -> None:
     assert cfg.repo_enabled("AME-Team/other")
 
 
+def test_rate_limit_defaults_and_override(tmp_path: Path) -> None:
+    cfg = server_config.load_server_config(
+        _write_config(tmp_path, _base_data(tmp_path))
+    )
+    assert cfg.rate_limit_enabled()
+    assert cfg.rate_limit_rpm() == 60
+    assert cfg.rate_limit_burst() == 20
+    data = _base_data(tmp_path)
+    data["rate_limit"] = {"enabled": False, "requests_per_minute": 10, "burst": 5}
+    cfg = server_config.load_server_config(_write_config(tmp_path, data))
+    assert not cfg.rate_limit_enabled()
+    assert cfg.rate_limit_rpm() == 10
+    assert cfg.rate_limit_burst() == 5
+
+
 def test_allow_fork_prs_defaults_false(tmp_path: Path) -> None:
     cfg = server_config.load_server_config(
         _write_config(tmp_path, _base_data(tmp_path))
