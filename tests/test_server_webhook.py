@@ -17,7 +17,7 @@ def _pr_event(action: str, **pr_overrides: Any) -> dict[str, Any]:
     pr: dict[str, Any] = {
         "number": 12,
         "draft": False,
-        "head": {"sha": "a" * 40},
+        "head": {"sha": "a" * 40, "repo": {"full_name": "AME-Team/demo"}},
         "base": {"ref": "main"},
     }
     pr.update(pr_overrides)
@@ -195,7 +195,7 @@ def _review_comment(
         "installation": {"id": 555},
         "pull_request": {
             "number": 12,
-            "head": {"sha": "b" * 40},
+            "head": {"sha": "b" * 40, "repo": {"full_name": "AME-Team/demo"}},
             "base": {"ref": "develop"},
         },
         "comment": {
@@ -259,3 +259,23 @@ def test_ping_and_unknown_events_ignored() -> None:
         "push", {"repository": {"full_name": "AME-Team/demo"}}, app=APP, config=CONFIG
     )
     assert outcome.jobs == ()
+
+
+def test_fork_pr_is_skipped_by_default() -> None:
+    payload = _pr_event("opened")
+    payload["pull_request"]["head"]["repo"]["full_name"] = "attacker/demo"
+    outcome = parse_event("pull_request", payload, app=APP, config=CONFIG)
+    assert outcome.jobs == ()
+    assert outcome.ignored_reason == "fork pull request"
+
+
+def test_fork_pr_can_be_allowed() -> None:
+    cfg = ServerConfig(
+        orgs=("AME-Team",),
+        apps=(APP,),
+        review={"auto_review": {"allow_fork_prs": True}},
+    )
+    payload = _pr_event("opened")
+    payload["pull_request"]["head"]["repo"]["full_name"] = "attacker/demo"
+    outcome = parse_event("pull_request", payload, app=APP, config=cfg)
+    assert len(outcome.jobs) == 1

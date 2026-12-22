@@ -156,8 +156,12 @@ def _parse_pull_request(
         return EventOutcome(ignored_reason="auto review disabled")
     if bool(pr.get("draft", False)) and config.skip_draft():
         return EventOutcome(ignored_reason="draft pull request")
+    head = _as_dict(pr.get("head"))
+    head_repo_name = str(_as_dict(head.get("repo")).get("full_name", ""))
+    if not config.allow_fork_prs() and head_repo_name != repo:
+        return EventOutcome(ignored_reason="fork pull request")
 
-    head_sha = str(_as_dict(pr.get("head")).get("sha", ""))
+    head_sha = str(head.get("sha", ""))
     base_ref = str(_as_dict(pr.get("base")).get("ref", "main"))
     dedupe_key = f"{repo}#{pr_number}#review#{reviewer}#sha:{head_sha}"
     job = IncomingJob(

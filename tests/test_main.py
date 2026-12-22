@@ -103,6 +103,18 @@ def test_run_engine_capture_injects_show_info_by_default(
     assert capture_engine_env["env"].get("AME_ENGINE_SHOW_INFO") == "1"
 
 
+def test_run_engine_capture_strips_github_tokens(
+    capture_engine_env: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("REVIEWER_TOKEN", "secret-token")
+    monkeypatch.setenv("GITHUB_TOKEN", "secret-token")
+    main._run_engine_capture({}, "PROMPT")
+    env = capture_engine_env["env"]
+    assert "REVIEWER_TOKEN" not in env
+    assert "GITHUB_TOKEN" not in env
+
+
 def test_run_engine_capture_omits_show_info_when_false(
     capture_engine_env: dict[str, Any],
 ) -> None:

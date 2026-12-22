@@ -22,6 +22,7 @@
 | -------------------------------- | ------ | -------------------------------------- |
 | `auto_review.on_open`            | `true` | PR 作成時の自動レビュー                |
 | `auto_review.skip_draft`         | `true` | draft PR をスキップ                    |
+| `auto_review.allow_fork_prs`     | `false` | フォーク PR をレビュー対象にするか |
 | `enabled`（`repos[...]` 内）     | `true` | `false` でそのリポジトリを対象外にする |
 | `prompt_file`（`repos[...]` 内） | —      | リポジトリ別プロンプト                 |
 

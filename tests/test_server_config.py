@@ -72,6 +72,17 @@ def test_repo_can_be_disabled(tmp_path: Path) -> None:
     assert cfg.repo_enabled("AME-Team/other")
 
 
+def test_allow_fork_prs_defaults_false(tmp_path: Path) -> None:
+    cfg = server_config.load_server_config(
+        _write_config(tmp_path, _base_data(tmp_path))
+    )
+    assert not cfg.allow_fork_prs()
+    data = _base_data(tmp_path)
+    data["review"] = {"auto_review": {"allow_fork_prs": True}}
+    cfg = server_config.load_server_config(_write_config(tmp_path, data))
+    assert cfg.allow_fork_prs()
+
+
 def test_auto_review_can_be_disabled(tmp_path: Path) -> None:
     data = _base_data(tmp_path)
     data["review"] = {"auto_review": {"on_open": False, "skip_draft": False}}

@@ -161,6 +161,13 @@ class ServerConfig:
             return bool(cast("dict[str, Any]", auto).get("skip_draft", True))
         return True
 
+    def allow_fork_prs(self) -> bool:
+        """Whether fork pull requests are reviewed (default: no)."""
+        auto = self.review.get("auto_review")
+        if isinstance(auto, dict):
+            return bool(cast("dict[str, Any]", auto).get("allow_fork_prs", False))
+        return False
+
     def review_settings_for(self, repo: str) -> dict[str, Any]:
         """Merge server defaults with the per-repository override."""
         override = self.repos.get(repo, {})

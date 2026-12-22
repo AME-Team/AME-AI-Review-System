@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0.2
+
+### Security
+
+- フォーク PR を既定でスキップ（`auto_review.allow_fork_prs` で許可可能）
+- エンジン子プロセスへ GitHub トークン（`REVIEWER_TOKEN` 等）を渡さない
+- `/healthz` を公開しても情報が出ないよう、キュー件数のみ返す（リポジトリ名・PR 番号を非表示）
+
 ## 1.0.1
 
 ### Fixed

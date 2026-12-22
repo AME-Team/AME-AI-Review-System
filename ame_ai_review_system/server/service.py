@@ -74,7 +74,14 @@ class WebhookHandler(BaseHTTPRequestHandler):
         """Serve /healthz and /readyz."""
         if self.path.split("?", 1)[0] in {"/healthz", "/readyz"}:
             stats = self._srv().store.stats()
-            self._send_json(HTTPStatus.OK, {"status": "ok", **stats})
+            self._send_json(
+                HTTPStatus.OK,
+                {
+                    "status": "ok",
+                    "queued": stats["queued"],
+                    "running": len(stats["running"]),
+                },
+            )
             return
         self._send_json(HTTPStatus.NOT_FOUND, {"error": "not found"})
 
