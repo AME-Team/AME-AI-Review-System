@@ -97,6 +97,17 @@ def _job_env(
     return env
 
 
+def is_fork_pr(pr_data: dict[str, Any], repo: str) -> bool:
+    """Return True when the pull request head comes from another repository."""
+    head_raw = pr_data.get("head")
+    head = cast("dict[str, Any]", head_raw) if isinstance(head_raw, dict) else {}
+    head_repo_raw = head.get("repo")
+    head_repo = (
+        cast("dict[str, Any]", head_repo_raw) if isinstance(head_repo_raw, dict) else {}
+    )
+    return str(head_repo.get("full_name", "")) != repo
+
+
 def execute_job(
     job: Job,
     *,
@@ -111,6 +122,13 @@ def execute_job(
     pr_data = github_client.get_pull_request(
         config.api_url, job.repo, job.pr_number, token
     )
+    if is_fork_pr(pr_data, job.repo) and not config.allow_fork_prs():
+        return JobResult(
+            status="skipped",
+            exit_code=0,
+            log_path=None,
+            error="fork pull request",
+        )
     if str(pr_data.get("state", "")) != "open":
         return JobResult(
             status="skipped",

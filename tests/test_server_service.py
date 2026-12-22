@@ -54,7 +54,7 @@ def _payload(action: str = "opened", *, draft: bool = False) -> dict[str, Any]:
         "pull_request": {
             "number": 12,
             "draft": draft,
-            "head": {"sha": "a" * 40},
+            "head": {"sha": "a" * 40, "repo": {"full_name": "AME-Team/demo"}},
             "base": {"ref": "main"},
         },
     }
@@ -97,8 +97,7 @@ def test_webhook_endpoint_accepts_and_dedupes(tmp_path: Path) -> None:
             f"http://127.0.0.1:{port}/healthz", timeout=5
         ) as response:
             health = json.loads(response.read().decode())
-        assert health["status"] == "ok"
-        assert health["queued"] == 1
+        assert health == {"status": "ok", "queued": 1, "running": 0}
 
         status, body = _post(port, _payload(action="closed"), delivery="delivery-4")
         assert status == 202

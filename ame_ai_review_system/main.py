@@ -187,6 +187,14 @@ def _run_engine_capture(
 
     # Issue #40: Gate 2 のエンジン情報バナー表示フラグを子プロセスへ注入する。
     engine_env = dict(os.environ)
+    for secret_key in (
+        "REVIEWER_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "GITHUB_PAT_TOKEN",
+        "AME_JOB_TOKEN",
+    ):
+        engine_env.pop(secret_key, None)
     apply_engine_info_env(engine_env, show_info=show_info)
 
     try:
