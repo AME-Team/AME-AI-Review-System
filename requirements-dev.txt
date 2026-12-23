@@ -8,6 +8,8 @@
 # インストール:
 #   uv venv .venv --python 3.12 && uv pip install -r requirements-dev.txt
 #   (.venv/bin を有効化すれば pre-commit run がすべてのフックを呼べる)
+bandit
+build
 codespell
 defusedxml
 cryptography
@@ -16,6 +18,7 @@ claude-agent-sdk
 google-antigravity
 mcp>=1.30.0,<2
 mypy
+pip-audit
 pre-commit>=4.0
 pre-commit-hooks
 pyright
@@ -26,5 +29,6 @@ sqlfluff
 # 既存コード (ame_ai_review_system/precommit_review.py) が pyright strict で落ちる。
 # 上流の修正が出るまで、pyright が通る版に固定する。
 types-defusedxml
+validate-pyproject
 types-PyYAML==6.0.12.20260906
 yamllint
