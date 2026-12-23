@@ -1,3 +1,4 @@
+---
 # Bandit configuration for AME-AI-Review-System.
 #
 # B404 / B603 / B607 are generic warnings about importing and invoking
