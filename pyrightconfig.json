@@ -3,5 +3,14 @@
   "exclude": ["**/node_modules", "**/__pycache__", "**/*.pyc"],
   "typeCheckingMode": "strict",
   "venvPath": ".",
-  "venv": ".venv"
+  "venv": ".venv",
+  "executionEnvironments": [
+    {
+      "root": "tests",
+      "reportPrivateUsage": "none",
+      "reportUnknownLambdaType": "none",
+      "reportUnknownArgumentType": "none",
+      "extraPaths": ["."]
+    }
+  ]
 }

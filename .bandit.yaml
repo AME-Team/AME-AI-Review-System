@@ -1,0 +1,12 @@
+# Bandit configuration for AME-AI-Review-System.
+#
+# B404 / B603 / B607 are generic warnings about importing and invoking
+# subprocess with argument lists. This codebase invokes only fixed local
+# binaries (git, opencode, cloudflared) with explicit argv lists and never
+# uses shell=True; targeted semgrep rules enforce those invariants instead.
+# B310: every urlopen call validates an https:// scheme immediately before the call.
+skips:
+  - B404
+  - B603
+  - B607
+  - B310

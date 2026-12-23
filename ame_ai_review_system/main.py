@@ -426,7 +426,7 @@ def cmd_review(args: argparse.Namespace) -> int:
             reviewer_name.upper().replace("-", "_") + "_TOKEN",
         )
     except RuntimeError:
-        token = ""
+        token = None
     if not token:
         print("[review] ERROR: REVIEWER_TOKEN not found", file=sys.stderr)
         return 1

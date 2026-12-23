@@ -45,12 +45,6 @@ globalThis.matchMedia = (query: string): MediaQueryList =>
     matches: false,
     media: query,
     onchange: null,
-    addListener: (): void => {
-      /* noop */
-    },
-    removeListener: (): void => {
-      /* noop */
-    },
     addEventListener: (): void => {
       /* noop */
     },
@@ -58,4 +52,4 @@ globalThis.matchMedia = (query: string): MediaQueryList =>
       /* noop */
     },
     dispatchEvent: (): boolean => false,
-  }) as MediaQueryList;
+  }) as unknown as MediaQueryList;

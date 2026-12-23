@@ -137,3 +137,54 @@ rules:
         - "**/docs/**"
         - "**/scripts/install*"
     pattern-regex: '(SKIP|skip)[=\s]+["'']?[^"'']*\b(ai-precommit-review|ai-skip-guard)\b'
+
+  # =========================================================================
+  # 9. Security hardening rules (strict static analysis)
+  # =========================================================================
+  - id: ame-no-subprocess-shell-true
+    languages: [python]
+    severity: ERROR
+    message: "subprocess with shell=True is prohibited; pass an argv list with shell=False."
+    pattern: subprocess.$FUNC(..., shell=True, ...)
+
+  - id: ame-no-os-system
+    languages: [python]
+    severity: ERROR
+    message: "os.system / os.popen is prohibited; use subprocess with an argv list."
+    pattern-either:
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+
+  - id: ame-no-eval-exec
+    languages: [python]
+    severity: ERROR
+    message: "eval / exec is prohibited."
+    pattern-either:
+      - pattern: eval(...)
+      - pattern: exec(...)
+
+  - id: ame-no-pickle-load
+    languages: [python]
+    severity: ERROR
+    message: "pickle deserialization is prohibited; use JSON or another safe format."
+    pattern-either:
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+
+  - id: ame-no-unsafe-yaml-load
+    languages: [python]
+    severity: ERROR
+    message: "yaml.load without SafeLoader is prohibited; use yaml.safe_load."
+    patterns:
+      - pattern: yaml.load($X)
+      - pattern-not: yaml.load($X, Loader=yaml.SafeLoader)
+      - pattern-not: yaml.load($X, Loader=yaml.safe_load)
+      - pattern-not: yaml.load($X, Loader=yaml.CSafeLoader)
+
+  - id: ame-no-weak-hash
+    languages: [python]
+    severity: ERROR
+    message: "MD5/SHA1 hashing is prohibited for security-sensitive code; use SHA-256+."
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)

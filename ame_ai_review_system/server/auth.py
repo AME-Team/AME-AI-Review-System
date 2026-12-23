@@ -6,6 +6,7 @@ import base64
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, cast
 
@@ -70,6 +71,10 @@ def _request_json(
     request.add_header("User-Agent", "ame-ai-review-system")
     if data is not None:
         request.add_header("Content-Type", "application/json")
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https":
+        msg = f"unsupported URL scheme for GitHub API request: {parsed.scheme!r}"
+        raise AuthError(msg)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read().decode("utf-8")

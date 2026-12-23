@@ -1,0 +1,126 @@
+---
+name: Static Analysis (strict)
+
+"on":
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  static-analysis:
+    name: Strict static analysis (pre-commit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      UV_CACHE_DIR: ${{ github.workspace }}/.cache/uv
+      npm_config_cache: ${{ github.workspace }}/.cache/npm
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Setup Rust toolchain
+        if: hashFiles('Cargo.toml') != ''
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Install Rust tools
+        if: hashFiles('Cargo.toml') != ''
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit,cargo-deny,taplo
+
+      - name: Add tool bin to PATH
+        run: |
+          mkdir -p "${RUNNER_TEMP}/bin"
+          echo "${RUNNER_TEMP}/bin" >> "$GITHUB_PATH"
+
+      - name: Install system tools
+        run: |
+          set -euo pipefail
+          curl -sSfL -o "${RUNNER_TEMP}/bin/shfmt" \
+            https://github.com/mvdan/sh/releases/download/v3.9.0/shfmt_v3.9.0_linux_amd64
+          curl -sSfL -o "${RUNNER_TEMP}/taplo.gz" \
+            https://github.com/tamasfe/taplo/releases/download/0.9.3/taplo-linux-x86_64.gz
+          gunzip -c "${RUNNER_TEMP}/taplo.gz" > "${RUNNER_TEMP}/bin/taplo"
+          curl -sSfL -o "${RUNNER_TEMP}/bin/hadolint" \
+            https://github.com/hadolint/hadolint/releases/download/v2.12.0/hadolint-Linux-x86_64
+          curl -sSfL -o "${RUNNER_TEMP}/gitleaks.tar.gz" \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.21.0/gitleaks_8.21.0_linux_x64.tar.gz
+          tar -xzf "${RUNNER_TEMP}/gitleaks.tar.gz" -C "${RUNNER_TEMP}/bin" gitleaks
+          curl -sSfL -o "${RUNNER_TEMP}/shellcheck.tar.xz" \
+            https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.linux.x86_64.tar.xz
+          tar -xJf "${RUNNER_TEMP}/shellcheck.tar.xz" -C "${RUNNER_TEMP}"
+          install -m 0755 "${RUNNER_TEMP}/shellcheck-v0.10.0/shellcheck" "${RUNNER_TEMP}/bin/"
+          curl -sSfL -o "${RUNNER_TEMP}/actionlint.tar.gz" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz
+          tar -xzf "${RUNNER_TEMP}/actionlint.tar.gz" -C "${RUNNER_TEMP}/bin" actionlint
+          chmod +x "${RUNNER_TEMP}/bin/shfmt" "${RUNNER_TEMP}/bin/taplo" \
+            "${RUNNER_TEMP}/bin/hadolint" "${RUNNER_TEMP}/bin/gitleaks" \
+            "${RUNNER_TEMP}/bin/actionlint"
+
+      - name: Install Python tools
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip pre-commit ruff mypy pyright bandit \
+            pip-audit validate-pyproject build defusedxml types-defusedxml \
+            codespell yamllint
+          mkdir -p "${RUNNER_TEMP}/uv-tools"
+          UV_TOOL_BIN_DIR="${RUNNER_TEMP}/uv-tools" \
+            UV_TOOL_DIR="${RUNNER_TEMP}/uv-tools-dir" \
+            uv tool install semgrep==1.190.0
+          echo "${RUNNER_TEMP}/uv-tools" >> "$GITHUB_PATH"
+
+      - name: Install Python project dependencies
+        run: |
+          set -euo pipefail
+          if [ -f requirements-dev.txt ]; then
+            python -m pip install -r requirements-dev.txt
+          fi
+          if [ -f uv.lock ]; then
+            uv export --frozen --no-hashes --no-emit-project --all-groups \
+              --output-file "${RUNNER_TEMP}/requirements.txt"
+            python -m pip install -r "${RUNNER_TEMP}/requirements.txt"
+          fi
+          if [ -f pyproject.toml ] && [ ! -f requirements-dev.txt ] && [ ! -f uv.lock ]; then
+            python -m pip install -e .
+          fi
+
+      - name: Install Node dependencies
+        if: hashFiles('package-lock.json') != ''
+        run: npm ci --no-audit --no-fund
+
+      - name: Run pre-commit (all files)
+        run: pre-commit run --all-files --show-diff-on-failure --color=never
+
+      - name: Verify Python package build
+        if: hashFiles('pyproject.toml') != ''
+        run: |
+          set -euo pipefail
+          if grep -q '^\[build-system\]' pyproject.toml; then
+            python -m build --sdist --wheel --outdir "${RUNNER_TEMP}/dist"
+          fi
+
+      - name: Verify Node package
+        if: hashFiles('package.json') != ''
+        run: |
+          set -euo pipefail
+          if node -e 'const p=require("./package.json"); process.exit(p.name&&p.version?0:1)'; then
+            npm pack --dry-run --ignore-scripts > /dev/null
+          fi

@@ -69,15 +69,14 @@ repos:
       #    // @ts-ignore 等のエラー抑制コメントを検出して禁止する。
       # =========================================================================
       - id: prohibit-suppression-comments
-        name: "policy: prohibit error-suppression comments"
+        name: "policy: prohibit error-suppression directives (all files)"
         entry: python3 scripts/check_suppression_comments.py
         language: system
         pass_filenames: true
-        types_or: [python, ts, tsx, javascript, jsx]
+        types: [text]
         exclude: |
           (?x)^(
-              scripts/check_suppression_comments\.py|
-              scripts/precommit_hygiene\.py
+              scripts/check_suppression_comments\.py
           )$
 
       # =========================================================================
@@ -321,7 +320,7 @@ repos:
         name: "prettier (MD/YAML/JSON/TS/TSX/JS/CSS)"
         entry: ./node_modules/.bin/prettier --check
         language: system
-        types_or: [markdown, yaml, json, ts, tsx, javascript, css]
+        types_or: [markdown, yaml, json, ts, tsx, javascript, css, html]
         pass_filenames: true
 
       # =========================================================================
@@ -348,10 +347,85 @@ repos:
       # 17) gitleaks — シークレットスキャン
       # =========================================================================
       - id: gitleaks
-        name: "gitleaks (secret scanner)"
-        entry: gitleaks protect --staged
+        name: "gitleaks (secret scanner, all files)"
+        entry: gitleaks detect --source . --no-git --redact --exit-code 1
         language: system
         pass_filenames: false
+        always_run: true
+
+      # =========================================================================
+      # 17b) 全拡張子カバレッジ / JSON厳格 / マニフェスト / 依存監査 / 資産検証
+      # =========================================================================
+      - id: json-strict
+        name: "strict JSON (duplicate keys / NaN / BOM)"
+        entry: python3 scripts/check_json_strict.py
+        language: system
+        files: '(\.json$|\.prettierrc$|\.textlintrc$|\.babelrc$)'
+        pass_filenames: true
+
+      - id: package-manifests
+        name: "package manifests and lockfiles"
+        entry: python3 scripts/check_package_manifests.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: check-dependencies
+        name: "dependency audits (pip-audit / npm audit / cargo audit+deny)"
+        entry: python3 scripts/check_dependencies.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: extension-coverage
+        name: "extension coverage (every tracked file type analyzed)"
+        entry: python3 scripts/check_extension_coverage.py
+        language: system
+        pass_filenames: false
+        always_run: true
+
+      - id: validate-binary-assets
+        name: "binary assets (magic bytes / SVG / size)"
+        entry: python3 scripts/check_assets.py
+        language: system
+        files: '\.(png|jpe?g|gif|webp|ico|svg|woff2?|ttf|otf)$'
+        pass_filenames: true
+
+      - id: bandit
+        name: "bandit (Python security, production code)"
+        entry: bandit -q -c .bandit.yaml
+        language: system
+        types: [python]
+        exclude: ^tests/
+        pass_filenames: true
+
+      - id: shfmt
+        name: "shfmt (shell formatter check)"
+        entry: shfmt -d -s -i 2
+        language: system
+        types: [shell]
+        pass_filenames: true
+
+      - id: taplo-fmt
+        name: "taplo fmt --check (TOML formatter)"
+        entry: taplo fmt --check
+        language: system
+        types: [toml]
+        pass_filenames: true
+
+      - id: taplo-lint
+        name: "taplo lint (TOML linter)"
+        entry: taplo lint
+        language: system
+        types: [toml]
+        pass_filenames: true
+
+      - id: hadolint
+        name: "hadolint (Dockerfile linter)"
+        entry: hadolint
+        language: system
+        files: '(^|/)(Dockerfile|Containerfile)(\..*)?$'
+        pass_filenames: true
 
       # =========================================================================
       # 18) commitlint — Conventional Commits 強制

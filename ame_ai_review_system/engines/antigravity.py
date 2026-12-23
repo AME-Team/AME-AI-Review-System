@@ -1,4 +1,3 @@
-# pyright: reportUnknownVariableType=false, reportAttributeAccessIssue=false, reportMissingTypeStubs=false, reportMissingImports=false
 """Google Antigravity SDK (Python) を用いるインプロセスアダプタ。."""
 
 from __future__ import annotations

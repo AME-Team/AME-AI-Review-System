@@ -1,5 +1,7 @@
 # CI (.github/workflows/ci.yml) とローカル開発環境の両方で使用する
 # Python lint / test ツールの正本。
+# semgrep は mcp==1.29.0 / wcmatch~=8.3 を固定するため、ここには含めず
+# CI では uv tool install semgrep で隔離環境に導入する。
 # pre-commit (.pre-commit-config.yaml) の language: system フックが
 # これらのコマンドを直接呼び出すため、すべて PATH 上に存在する必要がある。
 #
@@ -7,20 +9,22 @@
 #   uv venv .venv --python 3.12 && uv pip install -r requirements-dev.txt
 #   (.venv/bin を有効化すれば pre-commit run がすべてのフックを呼べる)
 codespell
+defusedxml
 cryptography
 typing-extensions
 claude-agent-sdk
 google-antigravity
+mcp>=1.30.0,<2
 mypy
 pre-commit>=4.0
 pre-commit-hooks
 pyright
 pytest
 ruff==0.16.1
-semgrep
 sqlfluff
 # 6.0.12.20261122 のスタブは yaml.safe_dump の width を Unknown として公開し、
 # 既存コード (ame_ai_review_system/precommit_review.py) が pyright strict で落ちる。
 # 上流の修正が出るまで、pyright が通る版に固定する。
+types-defusedxml
 types-PyYAML==6.0.12.20260906
 yamllint

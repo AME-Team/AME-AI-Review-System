@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, cast
@@ -183,6 +184,10 @@ def _api_request(
     request.add_header("User-Agent", "ame-ai-review-system")
     if data is not None:
         request.add_header("Content-Type", "application/json")
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https":
+        msg = f"unsupported URL scheme for GitHub API request: {parsed.scheme!r}"
+        raise MigrateError(msg)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             raw = response.read().decode("utf-8")

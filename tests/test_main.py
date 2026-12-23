@@ -1,11 +1,10 @@
-# pyright: basic
 from __future__ import annotations
 
 import argparse
 from typing import Any
 
 import pytest
-from ame_ai_review_system import github_client, main, review_config
+from ame_ai_review_system import github_client, main
 from ame_ai_review_system.main import (
     LIMIT_NOTICE_MARKER,
     SKIP_NOTICE_MARKER,
@@ -252,7 +251,7 @@ def test_cmd_review_skips_at_pr_max_reviews(
     out = capsys.readouterr().out
     assert "(max 3)" in out
     assert any(
-        method == "POST" and LIMIT_NOTICE_MARKER in body for method, url, body in calls
+        method == "POST" and LIMIT_NOTICE_MARKER in body for method, _url, body in calls
     )
 
 
@@ -269,34 +268,3 @@ _STATIC_ENV_OUTPUT = (
     "\n"
     "Executable `gitleaks` not found\n"
 )
-
-
-def _review_args() -> argparse.Namespace:
-    fake_token = "tok"
-    return argparse.Namespace(
-        pr_number=38,
-        base_ref="main",
-        pr_title="",
-        pr_body="",
-        prompt_file=None,
-        token=fake_token,
-    )
-
-
-def _fake_review_git(args: list[str], **_kwargs: Any) -> str:
-    if args[:2] == ["rev-parse", "HEAD"]:
-        return "a" * 40
-    if args[:1] == ["diff"] and len(args) > 1 and args[1].startswith("origin/"):
-        return (
-            "diff --git a/x.py b/x.py\n"
-            "index 0000000..1111111 100644\n"
-            "--- a/x.py\n"
-            "+++ b/x.py\n"
-            "@@ -0,0 +1 @@\n"
-            "+print('hi')\n"
-        )
-    if args[:2] == ["diff", "--name-only"]:
-        return "x.py"
-    if args[:1] == ["log"]:
-        return "deadbeef fix"
-    return ""
