@@ -64,12 +64,15 @@ _CODE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 _MARKDOWN_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "<!-- markdownlint-disable -->",
-        re.compile(r"<!--\s*markdownlint-(?:disable|configure-file)"),
+        re.compile(r"^\s*<!--\s*markdownlint-(?:disable|configure-file)"),
     ),
-    ("<!-- textlint-disable -->", re.compile(r"<!--\s*textlint-disable")),
-    ("<!-- prettier-ignore -->", re.compile(r"<!--\s*prettier-ignore")),
-    ("<!-- eslint-disable -->", re.compile(r"<!--\s*eslint-disable")),
-    ("<!-- ts-ignore -->", re.compile(r"<!--\s*@?ts-(?:ignore|nocheck|expect-error)")),
+    ("<!-- textlint-disable -->", re.compile(r"^\s*<!--\s*textlint-disable")),
+    ("<!-- prettier-ignore -->", re.compile(r"^\s*<!--\s*prettier-ignore")),
+    ("<!-- eslint-disable -->", re.compile(r"^\s*<!--\s*eslint-disable")),
+    (
+        "<!-- ts-ignore -->",
+        re.compile(r"^\s*<!--\s*@?ts-(?:ignore|nocheck|expect-error)"),
+    ),
 )
 
 _CONFIG_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
