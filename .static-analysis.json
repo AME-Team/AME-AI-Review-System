@@ -1,31 +1,11 @@
 {
   "max_asset_bytes": 16777216,
   "extensions": {
-    ".css": [
-      "stylelint",
-      "prettier-root",
-      "prohibit-suppression-comments"
-    ],
-    ".html": [
-      "prettier-root",
-      "prohibit-suppression-comments",
-      "repo-hygiene"
-    ],
-    ".json": [
-      "json-strict",
-      "prettier-root",
-      "package-manifests",
-      "repo-hygiene"
-    ],
-    ".jsonc": [
-      "prettier-root",
-      "repo-hygiene",
-      "prohibit-suppression-comments"
-    ],
-    ".lock": [
-      "package-manifests",
-      "repo-hygiene"
-    ],
+    ".css": ["stylelint", "prettier-root", "prohibit-suppression-comments"],
+    ".html": ["prettier-root", "prohibit-suppression-comments", "repo-hygiene"],
+    ".json": ["json-strict", "prettier-root", "package-manifests", "repo-hygiene"],
+    ".jsonc": ["prettier-root", "repo-hygiene", "prohibit-suppression-comments"],
+    ".lock": ["package-manifests", "repo-hygiene"],
     ".md": [
       "markdownlint-cli2",
       "prettier-root",
@@ -33,16 +13,8 @@
       "prohibit-suppression-comments",
       "codespell"
     ],
-    ".mjs": [
-      "eslint",
-      "prettier-root",
-      "prohibit-suppression-comments",
-      "repo-hygiene"
-    ],
-    ".png": [
-      "validate-binary-assets",
-      "repo-hygiene"
-    ],
+    ".mjs": ["eslint", "prettier-root", "prohibit-suppression-comments", "repo-hygiene"],
+    ".png": ["validate-binary-assets", "repo-hygiene"],
     ".py": [
       "ruff-check",
       "ruff-format",
@@ -53,46 +25,13 @@
       "prohibit-suppression-comments",
       "codespell"
     ],
-    ".sh": [
-      "shellcheck",
-      "shfmt",
-      "prohibit-suppression-comments",
-      "repo-hygiene",
-      "codespell"
-    ],
-    ".service": [
-      "package-manifests",
-      "repo-hygiene",
-      "prohibit-suppression-comments"
-    ],
-    ".svg": [
-      "validate-binary-assets",
-      "repo-hygiene"
-    ],
-    ".toml": [
-      "taplo-fmt",
-      "taplo-lint",
-      "package-manifests",
-      "repo-hygiene"
-    ],
-    ".ts": [
-      "eslint",
-      "tsc",
-      "prettier-root",
-      "prohibit-suppression-comments",
-      "codespell"
-    ],
-    ".tsx": [
-      "eslint",
-      "tsc",
-      "prettier-root",
-      "prohibit-suppression-comments",
-      "codespell"
-    ],
-    ".txt": [
-      "codespell",
-      "repo-hygiene"
-    ],
+    ".sh": ["shellcheck", "shfmt", "prohibit-suppression-comments", "repo-hygiene", "codespell"],
+    ".service": ["package-manifests", "repo-hygiene", "prohibit-suppression-comments"],
+    ".svg": ["validate-binary-assets", "repo-hygiene"],
+    ".toml": ["taplo-fmt", "taplo-lint", "package-manifests", "repo-hygiene"],
+    ".ts": ["eslint", "tsc", "prettier-root", "prohibit-suppression-comments", "codespell"],
+    ".tsx": ["eslint", "tsc", "prettier-root", "prohibit-suppression-comments", "codespell"],
+    ".txt": ["codespell", "repo-hygiene"],
     ".yaml": [
       "yamllint",
       "prettier-root",
@@ -108,58 +47,20 @@
       "repo-hygiene",
       "codespell"
     ],
-    ".example": [
-      "repo-hygiene",
-      "codespell",
-      "prohibit-suppression-comments"
-    ]
+    ".example": ["repo-hygiene", "codespell", "prohibit-suppression-comments"]
   },
   "filenames": {
-    ".editorconfig": [
-      "repo-hygiene",
-      "prohibit-suppression-comments"
-    ],
-    ".gitattributes": [
-      "repo-hygiene"
-    ],
-    ".gitignore": [
-      "repo-hygiene"
-    ],
-    ".prettierignore": [
-      "repo-hygiene",
-      "prohibit-suppression-comments"
-    ],
-    ".prettierrc": [
-      "json-strict",
-      "repo-hygiene"
-    ],
-    ".semgrepignore": [
-      "repo-hygiene"
-    ],
-    ".shellcheckrc": [
-      "repo-hygiene"
-    ],
-    ".sqlfluff": [
-      "repo-hygiene"
-    ],
-    ".textlintrc": [
-      "json-strict",
-      "repo-hygiene"
-    ],
-    "Dockerfile": [
-      "hadolint",
-      "repo-hygiene",
-      "prohibit-suppression-comments"
-    ],
-    "LICENSE": [
-      "repo-hygiene",
-      "codespell"
-    ],
-    "pre-commit": [
-      "shellcheck",
-      "shfmt",
-      "prohibit-suppression-comments",
-      "repo-hygiene"
-    ]
+    ".editorconfig": ["repo-hygiene", "prohibit-suppression-comments"],
+    ".gitattributes": ["repo-hygiene"],
+    ".gitignore": ["repo-hygiene"],
+    ".prettierignore": ["repo-hygiene", "prohibit-suppression-comments"],
+    ".prettierrc": ["json-strict", "repo-hygiene"],
+    ".semgrepignore": ["repo-hygiene"],
+    ".shellcheckrc": ["repo-hygiene"],
+    ".sqlfluff": ["repo-hygiene"],
+    ".textlintrc": ["json-strict", "repo-hygiene"],
+    "Dockerfile": ["hadolint", "repo-hygiene", "prohibit-suppression-comments"],
+    "LICENSE": ["repo-hygiene", "codespell"],
+    "pre-commit": ["shellcheck", "shfmt", "prohibit-suppression-comments", "repo-hygiene"]
   }
 }
