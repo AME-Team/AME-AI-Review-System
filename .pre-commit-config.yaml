@@ -348,7 +348,7 @@ repos:
       # =========================================================================
       - id: gitleaks
         name: "gitleaks (secret scanner, all files)"
-        entry: gitleaks detect --source . --no-git --redact --exit-code 1
+        entry: gitleaks detect --source . --no-git --redact --exit-code 1 --config .gitleaks.toml
         language: system
         pass_filenames: false
         always_run: true

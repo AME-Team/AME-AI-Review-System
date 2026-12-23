@@ -1,0 +1,14 @@
+# gitleaks configuration — scan repository files, excluding installed dependencies
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Exclude dependency/build directories from secret scanning"
+paths = [
+  '''(^|/)node_modules/''',
+  '''(^|/)\.venv/''',
+  '''(^|/)\.cache/''',
+  '''(^|/)dist/''',
+  '''(^|/)build/''',
+  '''(^|/)\.git/''',
+]
