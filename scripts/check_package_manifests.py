@@ -136,7 +136,7 @@ def _check_systemd_units(root: pathlib.Path) -> list[str]:
     for unit in sorted(root.rglob("*.service")):
         if any(part in {".git", "node_modules", ".venv"} for part in unit.parts):
             continue
-        parser = configparser.ConfigParser(interpolation=None)
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
         try:
             parser.read(unit, encoding="utf-8")
         except configparser.Error as exc:

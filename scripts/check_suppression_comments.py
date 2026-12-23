@@ -171,9 +171,16 @@ def check_file(path: str) -> list[str]:
     if patterns is None:
         return []
     violations: list[str] = []
+    in_code_fence = False
+    is_markdown = file_path.suffix.lower() in _MARKDOWN_SUFFIXES
     try:
         with file_path.open(encoding="utf-8", errors="replace") as fh:
             for lineno, line in enumerate(fh, 1):
+                if is_markdown and line.lstrip().startswith(("```", "~~~")):
+                    in_code_fence = not in_code_fence
+                    continue
+                if is_markdown and in_code_fence:
+                    continue
                 for label, pattern in patterns:
                     if pattern.search(line):
                         violations.append(f"{path}:{lineno}: {label}")

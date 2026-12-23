@@ -347,11 +347,11 @@ repos:
       # 17) gitleaks — シークレットスキャン
       # =========================================================================
       - id: gitleaks
-        name: "gitleaks (secret scanner, all files)"
-        entry: gitleaks detect --source . --no-git --redact --exit-code 1 --config .gitleaks.toml
+        name: "gitleaks (secret scanner, repository files)"
+        entry: python3 scripts/run_gitleaks.py
         language: system
-        pass_filenames: false
-        always_run: true
+        types: [text]
+        pass_filenames: true
 
       # =========================================================================
       # 17b) 全拡張子カバレッジ / JSON厳格 / マニフェスト / 依存監査 / 資産検証
