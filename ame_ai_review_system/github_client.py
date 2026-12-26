@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any, cast
@@ -178,6 +179,10 @@ def http_request(
     req.add_header("X-GitHub-Api-Version", "2022-11-28")
     if data is not None:
         req.add_header("Content-Type", "application/json")
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https":
+        msg = f"unsupported URL scheme for GitHub API request: {parsed.scheme!r}"
+        raise ValueError(msg)
     try:
         with urllib.request.urlopen(req) as resp:
             raw = resp.read().decode("utf-8")

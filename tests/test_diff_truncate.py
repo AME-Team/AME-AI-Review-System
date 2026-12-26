@@ -1,4 +1,3 @@
-# pyright: basic
 from __future__ import annotations
 
 from ame_ai_review_system.diff_truncate import truncate_diff

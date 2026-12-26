@@ -1,0 +1,6 @@
+---
+# Debian apt package versions move with the base image; pinning exact apt
+# versions in the Dockerfile breaks rebuilds whenever the base image is
+# refreshed. Base image updates are managed separately.
+ignored:
+  - DL3008

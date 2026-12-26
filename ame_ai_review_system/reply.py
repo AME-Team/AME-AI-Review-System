@@ -119,7 +119,7 @@ def _get_pr_diff(
     api_url: str = "",
     repo: str = "",
     pr: str = "",
-    token: str = "",
+    token: str | None = None,
 ) -> str:
     """Get PR diff via GitHub content negotiation or git diff."""
     from . import diff_utils
@@ -1070,7 +1070,7 @@ def cmd_check_threads(pr: str) -> int:
     api_url, repo = github_client.resolve_env()
     # CI は REVIEWER_TOKEN / AME_AI_REVIEWER_TOKEN、ローカルは共通のトークンファイル
     # (github.token) か GITHUB_PAT_TOKEN を使う。解決できなければ明示的に失敗する。
-    token = os.environ.get("REVIEWER_TOKEN") or os.environ.get(
+    token: str | None = os.environ.get("REVIEWER_TOKEN") or os.environ.get(
         "AME_AI_REVIEWER_TOKEN", ""
     )
     if not token:
@@ -1079,7 +1079,7 @@ def cmd_check_threads(pr: str) -> int:
                 str(paths.global_config_dir() / "github.token")
             )
         except RuntimeError:
-            token = ""
+            token = None
     reviewer_name = os.environ.get("REVIEWER_NAME", "ame-ai-reviewer")
 
     if not token:

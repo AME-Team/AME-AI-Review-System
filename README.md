@@ -154,6 +154,7 @@ ame-ai-reviewer migrate --org AME-Team
 - [カスタマイズ](ame_ai_review_system/docs/customization.md)
 - [トラブルシューティング](ame_ai_review_system/docs/troubleshooting.md)
 - [AI エージェント向け手順](ame_ai_review_system/docs/instructions.md)
+- [超厳格な静的解析](ame_ai_review_system/docs/static-analysis.md)
 
 ## 開発
 

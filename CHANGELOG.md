@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.1.0
+
+### Added
+
+- 超厳格な静的解析キットを追加した
+- 抑制コメント検出、拡張子カバレッジ検証、JSON 厳格検証、資産検証、マニフェスト検証を追加した
+- 依存関係監査（pip-audit / npm audit / cargo audit+deny）を追加した
+- pre-commit に bandit / shfmt / taplo / hadolint と上記のカスタムフックを追加した
+- PR 時 CI で `pre-commit run --all-files` を実行するよう変更した
+- 再利用可能ワークフロー `.github/workflows/static-analysis.yml` を追加した
+- `.static-analysis.json` で全拡張子と検査フックの対応を明示した
+
+### Changed
+
+- `# pyright: basic` 等の抑制ディレクティブを除去した
+- pyright のテスト向け設定を `pyrightconfig.json` の executionEnvironments に集約した
+- precommit_hygiene.py から抑制コメント検査を分離し、check_suppression_comments.py に統一した
+- 依存パッケージを更新し、npm overrides で脆弱な推移依存を解消した
+- mcp を安全版に固定し、semgrep は隔離環境で導入する構成に変更した
+
 ## 1.0.6
 
 ### Fixed

@@ -15,16 +15,25 @@
     "@types/react-dom": "^19.2.3",
     "editorconfig-checker": "^6.0.0",
     "eslint": "^10.7.0",
-    "markdownlint-cli2": "^0.24.2",
+    "markdownlint-cli2": "^0.25.0",
     "prettier": "^3.0.0",
     "stylelint": "^17.14.0",
     "stylelint-config-standard": "^40.0.0",
-    "textlint": "^14.0.0",
+    "textlint": "^16.2.0",
     "textlint-rule-preset-ja-technical-writing": "^12.0.0",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.64.0"
   },
   "allowScripts": {
     "esbuild": true
+  },
+  "overrides": {
+    "glob": "^15.0.10",
+    "minimatch": "^11.0.22",
+    "js-yaml": "^5.6.1",
+    "markdown-it": "^15.2.0",
+    "zod": "^4.6.7",
+    "katex": "^0.19.1",
+    "markdownlint": "^0.42.2"
   }
 }

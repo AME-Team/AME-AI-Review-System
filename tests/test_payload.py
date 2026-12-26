@@ -1,10 +1,8 @@
-# pyright: basic
 from __future__ import annotations
 
 import json
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 from ame_ai_review_system import payload as payload_module
@@ -17,7 +15,7 @@ from ame_ai_review_system.payload import (
 
 
 def test_parse_review_json_plain(tmp_path: Path) -> None:
-    data = {
+    data: dict[str, Any] = {
         "summary": "Good progress.",
         "comments": [],
     }
@@ -56,7 +54,7 @@ def test_parse_review_json_fallback_on_invalid(tmp_path: Path) -> None:
 
 
 def test_parse_review_json_with_flag_false_on_valid(tmp_path: Path) -> None:
-    data = {"summary": "LGTM", "comments": []}
+    data: dict[str, Any] = {"summary": "LGTM", "comments": []}
     tmp_file = tmp_path / "review.json"
     tmp_file.write_text(json.dumps(data), encoding="utf-8")
 
@@ -223,7 +221,7 @@ def test_build_payloads_omits_reviewed_sha_on_fallback() -> None:
     # Issue #65: パース失敗時は reviewed-sha マーカーを付けず再レビューを可能にする。
     from ame_ai_review_system.payload import build_review_payloads
 
-    fallback = {"summary": "parse failed", "comments": []}
+    fallback: dict[str, Any] = {"summary": "parse failed", "comments": []}
     payloads = build_review_payloads(fallback, {}, "abc123", is_fallback=True)
     assert len(payloads) == 1
     assert "reviewed-sha" not in payloads[0]["body"]
@@ -232,7 +230,7 @@ def test_build_payloads_omits_reviewed_sha_on_fallback() -> None:
 def test_build_payloads_keeps_reviewed_sha_on_success() -> None:
     from ame_ai_review_system.payload import build_review_payloads
 
-    review = {"summary": "LGTM", "comments": []}
+    review: dict[str, Any] = {"summary": "LGTM", "comments": []}
     payloads = build_review_payloads(review, {}, "abc123", is_fallback=False)
     assert "reviewed-sha: abc123" in payloads[0]["body"]
 

@@ -95,114 +95,6 @@ def _check(path: Path) -> list[str]:
     return problems
 
 
-_HYGIENE_SELF = Path(__file__).resolve()
-# scripts/check_suppression_comments.py defines suppression patterns — exempt like this file.
-_SUPPRESS_EXEMPT: frozenset[Path] = frozenset(
-    [
-        _HYGIENE_SELF,
-        (
-            _HYGIENE_SELF.parent.parent / "scripts" / "check_suppression_comments.py"
-        ).resolve(),
-    ],
-)
-
-# 各言語・ツールのエラー抑制コメントパターン。
-# このファイル自体は自己参照のため対象外とする。
-_SUPPRESS_PATTERNS: list[tuple[frozenset[str], bytes, str]] = [
-    # Python: ruff 行単位 noqa（# noqa, # noqa: E501 等）
-    (
-        frozenset({".py", ".pyi"}),
-        b"#" + rb"\s*noqa\b",
-        "# noqa (ruff 行単位抑制)",
-    ),
-    # Python: ruff ファイル全体 noqa（# ruff: noqa）
-    (
-        frozenset({".py", ".pyi"}),
-        rb"#\s*ruff:\s*noqa",
-        "# ruff: noqa (ruff ファイル全体抑制)",
-    ),
-    # Python/mypy: type: ignore
-    (
-        frozenset({".py", ".pyi"}),
-        rb"#\s*type:\s*ignore",
-        "# type: ignore (mypy 抑制)",
-    ),
-    # Python: pylint disable
-    (
-        frozenset({".py", ".pyi"}),
-        rb"#\s*pylint:\s*disable",
-        "# pylint: disable (pylint 抑制)",
-    ),
-    # JavaScript/TypeScript: eslint-disable（行・ブロック両形式）
-    (
-        frozenset({".js", ".mjs", ".cjs", ".ts", ".tsx"}),
-        rb"(?://|/\*)\s*eslint-disable",
-        "// eslint-disable (ESLint 抑制)",
-    ),
-    # TypeScript: @ts-ignore / @ts-nocheck / @ts-expect-error
-    (
-        frozenset({".ts", ".tsx"}),
-        rb"//\s*@ts-(?:ignore|nocheck|expect-error)\b",
-        "// @ts-ignore|nocheck|expect-error (TypeScript 型チェック抑制)",
-    ),
-    # CSS/SCSS/Sass: stylelint-disable
-    (
-        frozenset({".css", ".scss", ".sass"}),
-        rb"/\*\s*stylelint-disable",
-        "/* stylelint-disable (Stylelint 抑制)",
-    ),
-    # SQL: sqlfluff disable
-    (
-        frozenset({".sql"}),
-        rb"--\s*sqlfluff:disable",
-        "-- sqlfluff:disable (SQLFluff 抑制)",
-    ),
-    # YAML: yamllint disable
-    (
-        frozenset({".yml", ".yaml"}),
-        rb"#\s*yamllint\s+disable",
-        "# yamllint disable (yamllint 抑制)",
-    ),
-    # Markdown: markdownlint-disable
-    (
-        frozenset({".md", ".markdown"}),
-        rb"<!--\s*markdownlint-disable",
-        "<!-- markdownlint-disable (markdownlint 抑制)",
-    ),
-    # Shell: shellcheck disable
-    (
-        frozenset({".sh", ".bash", ".zsh"}),
-        rb"#\s*shellcheck\s+disable",
-        "# shellcheck disable (ShellCheck 抑制)",
-    ),
-]
-
-
-def _check_suppress(path: Path) -> list[str]:
-    """Return violations if any file contains a banned lint-suppression comment."""
-    if path.resolve() in _SUPPRESS_EXEMPT:
-        return []  # pattern-definition files are exempt from their own checks
-    suffix = path.suffix.lower()
-    applicable = [
-        (pat, label) for (sfxs, pat, label) in _SUPPRESS_PATTERNS if suffix in sfxs
-    ]
-    if not applicable:
-        return []
-    try:
-        data = path.read_bytes()
-    except OSError as exc:
-        return [f"{path}: 読み込み失敗 ({exc})"]
-    problems: list[str] = []
-    for pat, label in applicable:
-        matches = re.findall(pat, data)
-        if matches:
-            problems.append(
-                f"{path}: エラー抑制コメント ({label}) は使用禁止です ({len(matches)} 箇所)。"
-                "ツール設定ファイルの ignore リストに追加してください。",
-            )
-    return problems
-
-
 def main(argv: list[str]) -> int:
     """Check each path passed by pre-commit; exit non-zero on any violation."""
     problems: list[str] = []
@@ -211,7 +103,6 @@ def main(argv: list[str]) -> int:
         if not path.is_file():
             continue
         problems.extend(_check(path))
-        problems.extend(_check_suppress(path))
     if problems:
         print("リポジトリ衛生チェックに失敗しました:")
         for line in problems:
