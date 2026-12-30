@@ -29,7 +29,7 @@
   },
   "overrides": {
     "glob": "^15.0.10",
-    "minimatch": "^11.0.22",
+    "minimatch": "^11.0.31",
     "js-yaml": "^5.6.1",
     "markdown-it": "^15.2.0",
     "zod": "^4.6.7",
